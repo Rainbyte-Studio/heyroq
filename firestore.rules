@@ -375,6 +375,56 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---------------------------------------------------------
+    // Direct messaging (Phase 1). Every write goes through the messagingV1
+    // callable (Admin SDK), which enforces mutual follow, blocks, rate limits
+    // and account deletion locks. Clients only read, and only their own data.
+    // ---------------------------------------------------------
+    function isConversationParticipant(conversation) {
+      return conversation.participants is list && request.auth.uid in conversation.participants;
+    }
+
+    function canReadMessaging() {
+      return isNonAnonymous() && isActiveUser(request.auth.uid);
+    }
+
+    match /conversations/{conversationId} {
+      // Conversations are opened by id. The conversation list is read from the
+      // caller's own users/{uid}/conversationState, so no list access is needed here.
+      allow get: if canReadMessaging() && isConversationParticipant(resource.data);
+      allow list, write: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if canReadMessaging() &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          isConversationParticipant(get(/databases/$(database)/documents/conversations/$(conversationId)).data);
+        allow write: if false;
+      }
+    }
+
+    match /users/{userId}/conversationState/{conversationId} {
+      allow get, list: if canReadMessaging() && isOwner(userId);
+      allow write: if false;
+    }
+
+    match /users/{userId}/messagingState/inbox {
+      allow get: if canReadMessaging() && isOwner(userId);
+      allow write: if false;
+    }
+
+    match /users/{userId}/blocks/{blockedUserId} {
+      allow get, list: if canReadMessaging() && isOwner(userId);
+      allow write: if false;
+    }
+
+    match /messagingRate/{userId} {
+      allow read, write: if false;
+    }
+
+    match /messagingControl/{docId} {
+      allow read, write: if false;
+    }
+
     match /progressionV11/{userId} {
       function hasProfile() {
         return exists(/databases/$(database)/documents/users/$(userId)) &&
