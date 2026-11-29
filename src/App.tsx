@@ -6,9 +6,6 @@ import { normalizeCategory, matchesCategoryFilter } from './utils/categoryUtils'
 import { createSpotSearchMatcher, hasSpotSearchQuery } from './utils/spotSearch';
 import { Navbar } from './components/Navigation/Navbar';
 import { NotificationsPopover } from './components/Engagement/NotificationsPopover';
-import { NotificationsHistoryWindow } from './components/Engagement/NotificationsHistoryWindow';
-import { ActivityWindow } from './components/Engagement/ActivityWindow';
-import { SettingsWindow } from './components/Settings/SettingsWindow';
 import { subscribeToNotificationState } from './services/engagementService';
 import { getPublicUserProfile } from './services/userService';
 import { engagementDestination } from './utils/engagement';
@@ -16,18 +13,6 @@ import { auth } from './lib/firebase';
 import { isPublicPin } from './services/pinVisibility';
 import { HeyroqMap } from './components/Map/HeyroqMap';
 import { PinPreviewCard } from './components/Pin/PinPreviewCard';
-import { PinDetailModal } from './components/Pin/PinDetailModal';
-import { CreatePinModal } from './components/Pin/CreatePinModal';
-import { UserProfileModal } from './components/Profile/UserProfileModal';
-import { AchievementsModal } from './components/Profile/AchievementsModal';
-import { AuthModal } from './components/Auth/AuthModal';
-import { ReportModal } from './components/Report/ReportModal';
-import { DiscoverPeopleModal } from './components/Discovery/DiscoverPeopleModal';
-import { AboutHeyroqModal } from './components/Common/AboutHeyroqModal';
-import { AboutPage } from './components/Legal/AboutPage';
-import { PrivacyPolicyPage } from './components/Legal/PrivacyPolicyPage';
-import { TermsOfServicePage } from './components/Legal/TermsOfServicePage';
-import { HelpSupportPage } from './components/Legal/HelpSupportPage';
 import { PinFeedList } from './components/Pin/PinFeedList';
 import { APP_VERSION } from './config/version';
 import { OPERATOR_IDENTITY } from './config/brandConfig';
@@ -40,7 +25,6 @@ import {
   type SettingsSection,
   useAppRoute,
 } from './utils/appRoutes';
-import { DropPinLocationDialog } from './components/Pin/DropPinLocationDialog';
 import { identifyPinLocation, type PinLocation } from './services/pinLocation';
 import { MapsProvider } from './components/Map/MapsProvider';
 import {
@@ -68,6 +52,30 @@ import {
   type NearbySheetSnap,
 } from './utils/nearbySheetState';
 import { ListFilter, Map as MapIcon, Plus, Compass } from 'lucide-react';
+
+import { lazyNamed, LazyLoadBoundary, LazyOverlay, useHasOpened, usePrefetchWhenIdle } from './components/Common/LazyLoad';
+
+// Overlays and informational pages are split out of the entry chunk so that phones
+// download and parse less JavaScript before the map is interactive.
+const PinDetailModal = lazyNamed(() => import('./components/Pin/PinDetailModal'), 'PinDetailModal');
+const CreatePinModal = lazyNamed(() => import('./components/Pin/CreatePinModal'), 'CreatePinModal');
+const DropPinLocationDialog = lazyNamed(() => import('./components/Pin/DropPinLocationDialog'), 'DropPinLocationDialog');
+const UserProfileModal = lazyNamed(() => import('./components/Profile/UserProfileModal'), 'UserProfileModal');
+const AchievementsModal = lazyNamed(() => import('./components/Profile/AchievementsModal'), 'AchievementsModal');
+const AuthModal = lazyNamed(() => import('./components/Auth/AuthModal'), 'AuthModal');
+const ReportModal = lazyNamed(() => import('./components/Report/ReportModal'), 'ReportModal');
+const DiscoverPeopleModal = lazyNamed(() => import('./components/Discovery/DiscoverPeopleModal'), 'DiscoverPeopleModal');
+const AboutHeyroqModal = lazyNamed(() => import('./components/Common/AboutHeyroqModal'), 'AboutHeyroqModal');
+const SettingsWindow = lazyNamed(() => import('./components/Settings/SettingsWindow'), 'SettingsWindow');
+const NotificationsHistoryWindow = lazyNamed(() => import('./components/Engagement/NotificationsHistoryWindow'), 'NotificationsHistoryWindow');
+const ActivityWindow = lazyNamed(() => import('./components/Engagement/ActivityWindow'), 'ActivityWindow');
+const AboutPage = lazyNamed(() => import('./components/Legal/AboutPage'), 'AboutPage');
+const PrivacyPolicyPage = lazyNamed(() => import('./components/Legal/PrivacyPolicyPage'), 'PrivacyPolicyPage');
+const TermsOfServicePage = lazyNamed(() => import('./components/Legal/TermsOfServicePage'), 'TermsOfServicePage');
+const HelpSupportPage = lazyNamed(() => import('./components/Legal/HelpSupportPage'), 'HelpSupportPage');
+
+// Most-used overlays are fetched in the background once the map has rendered.
+const IDLE_PREFETCH = [PinDetailModal.preload, AuthModal.preload, DropPinLocationDialog.preload, CreatePinModal.preload, UserProfileModal.preload];
 
 const AdminModal = lazy(() => import('./components/Admin/AdminModal').then(module => ({ default: module.AdminModal })));
 
@@ -855,6 +863,15 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPickingLocationOnMap, mapCandidate, isAuthOpen, selectedPinId, cancelMapPick]);
 
+  // Always-mounted overlays stay unloaded until first opened (see LazyLoad.tsx).
+  const authModalMounted = useHasOpened(isAuthOpen || needsProfile);
+  const discoverPeopleMounted = useHasOpened(isDiscoverPeopleOpen);
+  const aboutModalMounted = useHasOpened(isAboutOpen);
+  const settingsMounted = useHasOpened(isSettingsOpen);
+  const historyWindowMounted = useHasOpened(isHistoryWindowOpen);
+  const activityWindowMounted = useHasOpened(isActivityWindowOpen);
+  usePrefetchWhenIdle(IDLE_PREFETCH);
+
   return (
     <div id="heyroq-app-root" className="h-screen h-[100dvh] w-full flex flex-col bg-[var(--heyroq-bg-canvas)] text-[var(--heyroq-text-primary)] font-sans selection:bg-[var(--brand-primary)] selection:text-white overflow-hidden">
       {/* Top Navigation */}
@@ -1097,119 +1114,134 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
 
       {/* 1. Full Pin Details Modal */}
       {detailPin && (
-        <PinDetailModal
-          key={detailPin.id}
-          pin={detailPin}
-          initialIsLiked={likedPinIds[detailPin.id]}
-          onClose={() => handleOpenDetails(null)}
-          onOpenProfile={(uid) => {
-            handleOpenDetails(null);
-            if (uid) setProfileUserId(uid);
-          }}
-          onOpenReport={(pinId, targetType, targetId) => {
-            setReportTarget({ pinId, targetType, targetId });
-          }}
-          onPinDeleted={(deletedId) => {
-            setPins((prev) => prev.filter((p) => p.id !== deletedId));
-            setSelectedPinFallback((prev) => (prev?.id === deletedId ? null : prev));
-            setDetailPinFallback((prev) => (prev?.id === deletedId ? null : prev));
-            if (selectedPinId === deletedId) handleSelectPin(null);
-            if (detailPinId === deletedId) handleOpenDetails(null);
-          }}
-          onLikeToggled={(pinId, isLiked, newCount) => {
-            setLikedPinIds((prev) => ({ ...prev, [pinId]: isLiked }));
-            handleLikeCountChanged(pinId, newCount);
-          }}
-          onLikeCountChanged={handleLikeCountChanged}
-          onCommentCountChanged={handleCommentCountChanged}
-          onAuthRequired={() => {
-            setAuthMode('signin');
-            setIsAuthOpen(true);
-          }}
-        />
+        <LazyOverlay label="Spot details" onDismiss={() => handleOpenDetails(null)}>
+          <PinDetailModal
+            key={detailPin.id}
+            pin={detailPin}
+            initialIsLiked={likedPinIds[detailPin.id]}
+            onClose={() => handleOpenDetails(null)}
+            onOpenProfile={(uid) => {
+              handleOpenDetails(null);
+              if (uid) setProfileUserId(uid);
+            }}
+            onOpenReport={(pinId, targetType, targetId) => {
+              setReportTarget({ pinId, targetType, targetId });
+            }}
+            onPinDeleted={(deletedId) => {
+              setPins((prev) => prev.filter((p) => p.id !== deletedId));
+              setSelectedPinFallback((prev) => (prev?.id === deletedId ? null : prev));
+              setDetailPinFallback((prev) => (prev?.id === deletedId ? null : prev));
+              if (selectedPinId === deletedId) handleSelectPin(null);
+              if (detailPinId === deletedId) handleOpenDetails(null);
+            }}
+            onLikeToggled={(pinId, isLiked, newCount) => {
+              setLikedPinIds((prev) => ({ ...prev, [pinId]: isLiked }));
+              handleLikeCountChanged(pinId, newCount);
+            }}
+            onLikeCountChanged={handleLikeCountChanged}
+            onCommentCountChanged={handleCommentCountChanged}
+            onAuthRequired={() => {
+              setAuthMode('signin');
+              setIsAuthOpen(true);
+            }}
+          />
+        </LazyOverlay>
       )}
 
       {isLocationDialogOpen && (
-        <DropPinLocationDialog
-          onCancel={() => setIsLocationDialogOpen(false)}
-          onPickOnMap={beginMapPick}
-          onContinue={finishLocationChoice}
-        />
+        <LazyOverlay label="Drop Pin" onDismiss={() => setIsLocationDialogOpen(false)}>
+          <DropPinLocationDialog
+            onCancel={() => setIsLocationDialogOpen(false)}
+            onPickOnMap={beginMapPick}
+            onContinue={finishLocationChoice}
+          />
+        </LazyOverlay>
       )}
 
       {/* 2. Create Location Pin Modal */}
       {isCreateOpen && (
-        <CreatePinModal
-          isPickingLocation={isPickingLocationOnMap}
-          onClose={() => {
+        <LazyOverlay
+          label="Drop Pin"
+          onDismiss={() => {
             setIsPickingLocationOnMap(false);
             setIsCreateOpen(false);
             setNewPinLocation(null);
           }}
-          selectedLocation={newPinLocation}
-          onActivateMapPick={beginMapPick}
-          onLocationSelect={(loc) => {
-            setNewPinLocation(loc);
-            setMapCenter(loc);
-          }}
-          onPinCreated={async () => {
-            setIsPickingLocationOnMap(false);
-            setIsCreateOpen(false);
-            setNewPinLocation(null);
-            if (isSearchActive) {
-              setDiscoveryRetryCount(count => count + 1);
-              return;
-            }
-            const freshPins = await fetchPinsByDiscovery('all', selectedCategory);
-            setPins(freshPins);
-          }}
-        />
+        >
+          <CreatePinModal
+            isPickingLocation={isPickingLocationOnMap}
+            onClose={() => {
+              setIsPickingLocationOnMap(false);
+              setIsCreateOpen(false);
+              setNewPinLocation(null);
+            }}
+            selectedLocation={newPinLocation}
+            onActivateMapPick={beginMapPick}
+            onLocationSelect={(loc) => {
+              setNewPinLocation(loc);
+              setMapCenter(loc);
+            }}
+            onPinCreated={async () => {
+              setIsPickingLocationOnMap(false);
+              setIsCreateOpen(false);
+              setNewPinLocation(null);
+              if (isSearchActive) {
+                setDiscoveryRetryCount(count => count + 1);
+                return;
+              }
+              const freshPins = await fetchPinsByDiscovery('all', selectedCategory);
+              setPins(freshPins);
+            }}
+          />
+        </LazyOverlay>
       )}
 
       {/* 3. User Profile Modal */}
       {profileUserId && (
-        <UserProfileModal
-          userId={profileUserId}
-          onClose={() => setProfileUserId(null)}
-          onSelectPin={(pin) => {
-            if (!isPublicPin(pin)) {
-              if (pin.userId === user?.uid) {
-                setProfileUserId(null);
-                handleOpenDetails(pin);
+        <LazyOverlay label="Profile" onDismiss={() => setProfileUserId(null)}>
+          <UserProfileModal
+            userId={profileUserId}
+            onClose={() => setProfileUserId(null)}
+            onSelectPin={(pin) => {
+              if (!isPublicPin(pin)) {
+                if (pin.userId === user?.uid) {
+                  setProfileUserId(null);
+                  handleOpenDetails(pin);
+                }
+                return;
               }
-              return;
+              handleSelectPin(pin);
+              setMapCenter({ lat: pin.latitude, lng: pin.longitude });
+            }}
+            onAuthRequired={() => {
+              setAuthMode('signin');
+              setIsAuthOpen(true);
+            }}
+            onOpenCreatePin={openDropPin}
+            onOpenOtherProfile={(uid) => {
+              setProfileUserId(uid);
+            }}
+            onOpenAbout={() => setIsAboutOpen(true)}
+            onOpenAccountSettings={
+              profileUserId === engagementUid
+                ? () =>
+                    openSettingsWindow('account', {
+                      returnFocusId: 'user-profile-menu-btn',
+                    })
+                : undefined
             }
-            handleSelectPin(pin);
-            setMapCenter({ lat: pin.latitude, lng: pin.longitude });
-          }}
-          onAuthRequired={() => {
-            setAuthMode('signin');
-            setIsAuthOpen(true);
-          }}
-          onOpenCreatePin={openDropPin}
-          onOpenOtherProfile={(uid) => {
-            setProfileUserId(uid);
-          }}
-          onOpenAbout={() => setIsAboutOpen(true)}
-          onOpenAccountSettings={
-            profileUserId === engagementUid
-              ? () =>
-                  openSettingsWindow('account', {
-                    returnFocusId: 'user-profile-menu-btn',
-                  })
-              : undefined
-          }
-          onOpenEngagementSettings={
-            profileUserId === engagementUid
-              ? () =>
-                  openSettingsWindow('notifications', {
-                    returnFocusId: 'user-profile-menu-btn',
-                  })
-              : undefined
-          }
-          onAvatarUpdated={handleUserAvatarUpdated}
-          onAccountDeleted={() => handleAccountDeletedCleanRedirect(profileUserId)}
-        />
+            onOpenEngagementSettings={
+              profileUserId === engagementUid
+                ? () =>
+                    openSettingsWindow('notifications', {
+                      returnFocusId: 'user-profile-menu-btn',
+                    })
+                : undefined
+            }
+            onAvatarUpdated={handleUserAvatarUpdated}
+            onAccountDeleted={() => handleAccountDeletedCleanRedirect(profileUserId)}
+          />
+        </LazyOverlay>
       )}
 
       {/* 4. Admin Moderation Modal */}
@@ -1229,15 +1261,19 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
 
       {/* 5. Report Inappropriate Content Modal */}
       {reportTarget && (
-        <ReportModal
-          pinId={reportTarget.pinId}
-          targetType={reportTarget.targetType}
-          targetId={reportTarget.targetId}
-          onClose={() => setReportTarget(null)}
-        />
+        <LazyOverlay label="Report" onDismiss={() => setReportTarget(null)}>
+          <ReportModal
+            pinId={reportTarget.pinId}
+            targetType={reportTarget.targetType}
+            targetId={reportTarget.targetId}
+            onClose={() => setReportTarget(null)}
+          />
+        </LazyOverlay>
       )}
 
       {/* 6. Authentication Modal */}
+      {authModalMounted && (
+      <LazyOverlay label="Sign in" onDismiss={() => setIsAuthOpen(false)}>
       <AuthModal
         isOpen={isAuthOpen || needsProfile}
         onAuthenticated={() => { authSucceededRef.current = true; }}
@@ -1248,8 +1284,12 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
         }}
         initialMode={authMode}
       />
+      </LazyOverlay>
+      )}
 
       {/* 7. People Discovery Modal */}
+      {discoverPeopleMounted && (
+      <LazyOverlay label="People" onDismiss={() => setIsDiscoverPeopleOpen(false)}>
       <DiscoverPeopleModal
         isOpen={isDiscoverPeopleOpen}
         onClose={() => setIsDiscoverPeopleOpen(false)}
@@ -1262,25 +1302,35 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
           setIsAuthOpen(true);
         }}
       />
+      </LazyOverlay>
+      )}
 
       {/* 8. Explorer Progression & Badges Modal */}
       {isProgressionOpen && user && (
-        <AchievementsModal
-          userId={user.uid}
-          displayName={profile?.displayName}
-          focusAchievementId={focusedAchievement}
-          fallbackFocusRef={mainContentRef}
-          onClose={() => setIsProgressionOpen(false)}
-        />
+        <LazyOverlay label="Explorer Progression" onDismiss={() => setIsProgressionOpen(false)}>
+          <AchievementsModal
+            userId={user.uid}
+            displayName={profile?.displayName}
+            focusAchievementId={focusedAchievement}
+            fallbackFocusRef={mainContentRef}
+            onClose={() => setIsProgressionOpen(false)}
+          />
+        </LazyOverlay>
       )}
 
       {/* 9. About Heyroq Modal */}
+      {aboutModalMounted && (
+      <LazyOverlay label="About Heyroq" onDismiss={() => setIsAboutOpen(false)}>
       <AboutHeyroqModal
         isOpen={isAboutOpen}
         onClose={() => setIsAboutOpen(false)}
       />
+      </LazyOverlay>
+      )}
 
       {/* 10. Unified Settings Window (Account & Security + Notifications & Activity) */}
+      {settingsMounted && (
+      <LazyOverlay label="Settings" onDismiss={closeOverlayWindow}>
       <SettingsWindow
         isOpen={isSettingsOpen}
         activeSection={settingsSection}
@@ -1302,9 +1352,12 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
         returnFocusElementId={overlayReturnFocusId}
         fallbackFocus={focusMain}
       />
+      </LazyOverlay>
+      )}
 
       {/* 11. Full-Content Notification History Window */}
-      {engagementUid && (
+      {engagementUid && historyWindowMounted && (
+        <LazyOverlay label="Notifications" onDismiss={closeOverlayWindow}>
         <NotificationsHistoryWindow
           isOpen={isHistoryWindowOpen}
           uid={engagementUid}
@@ -1319,10 +1372,12 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
           returnFocusElementId={overlayReturnFocusId}
           fallbackFocus={focusMain}
         />
+        </LazyOverlay>
       )}
 
       {/* 12. Full-Content Activity Window */}
-      {engagementUid && (
+      {engagementUid && activityWindowMounted && (
+        <LazyOverlay label="Activity" onDismiss={closeOverlayWindow}>
         <ActivityWindow
           isOpen={isActivityWindowOpen}
           uid={engagementUid}
@@ -1332,8 +1387,17 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
           returnFocusElementId={overlayReturnFocusId}
           fallbackFocus={focusMain}
         />
+        </LazyOverlay>
       )}
     </div>
+  );
+}
+
+function LazyPage({ children }: React.PropsWithChildren) {
+  return (
+    <LazyLoadBoundary label="This page">
+      <Suspense fallback={<p role="status" className="p-8 text-center text-sm">Loading…</p>}>{children}</Suspense>
+    </LazyLoadBoundary>
   );
 }
 
@@ -1342,13 +1406,13 @@ function AppRouterSwitch() {
 
   switch (activeRoute) {
     case '/about':
-      return <AboutPage />;
+      return <LazyPage><AboutPage /></LazyPage>;
     case '/privacy':
-      return <PrivacyPolicyPage />;
+      return <LazyPage><PrivacyPolicyPage /></LazyPage>;
     case '/terms':
-      return <TermsOfServicePage />;
+      return <LazyPage><TermsOfServicePage /></LazyPage>;
     case '/support':
-      return <HelpSupportPage />;
+      return <LazyPage><HelpSupportPage /></LazyPage>;
     case '/settings':
     case '/settings/account':
     case '/settings/notifications':
