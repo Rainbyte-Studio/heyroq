@@ -13,7 +13,14 @@ test('Firebase deploy configuration targets the exact Heyroq named database', ()
 test('Heyroq Enterprise indexes avoid unsupported Standard field overrides', () => {
   const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../firestore.indexes.json'), 'utf8'));
   assert.deepEqual(config.fieldOverrides || [], []);
-  assert.equal(config.indexes.length, 16);
+  assert.equal(config.indexes.length, 18);
+  // Direct messaging: the conversation list reads the caller's own state documents.
+  assert.ok(config.indexes.some(index => index.collectionGroup === 'conversationState' &&
+    index.queryScope === 'COLLECTION' && index.fields.map(field => field.fieldPath).join() === 'hidden,lastMessageAt'));
+  assert.ok(config.indexes.some(index => index.collectionGroup === 'messages' &&
+    index.queryScope === 'COLLECTION' && index.fields[0].fieldPath === 'createdAt' && index.fields[0].order === 'DESCENDING'));
+  assert.ok(!config.indexes.some(index => index.fields.some(field => field.arrayConfig)),
+    'Enterprise indexes in this project do not use arrayConfig');
   const orphanQueue = config.indexes.find(index => index.collectionGroup === 'pinImageUploadIntents');
   assert.deepEqual(orphanQueue, {
     collectionGroup: 'pinImageUploadIntents', queryScope: 'COLLECTION', apiScope: 'ANY_API', density: 'DENSE',

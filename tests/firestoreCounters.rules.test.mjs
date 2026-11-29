@@ -6,7 +6,7 @@ import { deleteObject, getMetadata, ref, uploadBytes } from 'firebase/storage';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { backfill } from '../scripts/backfill-pin-public-access.mjs';
-import { collection, deleteDoc, doc, getDoc, getDocs, query, where, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, where, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 import { makePinImageTransitionRules, makePinImageTransitionStorageRules } from '../scripts/pin-image-transition-rules.mjs';
 
@@ -752,5 +752,91 @@ describe('Creation time must be current', () => {
     await assertFails(setDoc(doc(alice(), 'pins/spot1/comments/future'), comment(offset(2 * day))));
     await assertFails(setDoc(doc(alice(), 'pins/spot1/comments/old'), comment('2026-01-01T00:00:00.000Z')));
     await assertSucceeds(setDoc(doc(alice(), 'pins/spot1/comments/now'), comment(serverTimestamp())));
+  });
+});
+
+describe('Direct messaging (Phase 1) read-only client access', () => {
+  const carol = () => env.authenticatedContext('carol').firestore();
+  const cid = 'dm_test_alice_bob';
+  const seedMessaging = () => env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const uid of ['alice', 'bob', 'carol']) {
+      await setDoc(doc(db, 'users', uid), profile({ uid, username: uid + '_user', usernameLower: uid + '_user' }));
+    }
+    await setDoc(doc(db, 'conversations', cid), {
+      participants: ['alice', 'bob'], schemaVersion: 1, createdAt: new Date(), lastMessageAt: new Date(),
+      lastMessageId: 'm1', lastSenderId: 'alice', lastMessagePreview: 'Hi',
+    });
+    await setDoc(doc(db, 'conversations', cid, 'messages', 'm1'), {
+      senderId: 'alice', text: 'Hi', createdAt: new Date(), schemaVersion: 1,
+    });
+    await setDoc(doc(db, 'conversations', 'dm_test_bob_carol'), {
+      participants: ['bob', 'carol'], schemaVersion: 1, createdAt: new Date(), lastMessageAt: new Date(),
+    });
+    await setDoc(doc(db, 'users/alice/conversationState', cid), {
+      unread: 0, hidden: false, otherUid: 'bob', lastMessageAt: new Date(), lastMessagePreview: 'Hi', lastSenderId: 'alice',
+    });
+    await setDoc(doc(db, 'users/alice/messagingState/inbox'), { unreadConversations: 0, revision: 1 });
+    await setDoc(doc(db, 'users/alice/blocks/carol'), { createdAt: new Date() });
+    await setDoc(doc(db, 'messagingRate/alice'), { minute: 1 });
+    await setDoc(doc(db, 'messagingControl/v1'), { enabled: true });
+  });
+  const myConversations = (client, uid) => query(collection(client, 'users', uid, 'conversationState'),
+    where('hidden', '==', false), orderBy('lastMessageAt', 'desc'));
+
+  it('lets participants read their conversation and messages', async () => {
+    await seedMessaging();
+    await assertSucceeds(getDoc(doc(alice(), 'conversations', cid)));
+    await assertSucceeds(getDoc(doc(bob(), 'conversations', cid)));
+    await assertSucceeds(getDoc(doc(alice(), 'conversations', cid, 'messages', 'm1')));
+    await assertSucceeds(getDocs(query(collection(bob(), 'conversations', cid, 'messages'), orderBy('createdAt', 'desc'))));
+    const list = await assertSucceeds(getDocs(myConversations(alice(), 'alice')));
+    assert.deepEqual(list.docs.map(d => d.id), [cid]);
+  });
+  it('denies non-participants and any listing of conversations', async () => {
+    await seedMessaging();
+    await assertFails(getDoc(doc(carol(), 'conversations', cid)));
+    await assertFails(getDoc(doc(carol(), 'conversations', cid, 'messages', 'm1')));
+    await assertFails(getDocs(collection(carol(), 'conversations', cid, 'messages')));
+    await assertFails(getDocs(collection(alice(), 'conversations')));
+    await assertFails(getDocs(query(collection(alice(), 'conversations'), where('participants', 'array-contains', 'alice'))));
+    await assertFails(getDocs(myConversations(bob(), 'alice')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'conversations', cid)));
+  });
+  it('denies every client write', async () => {
+    await seedMessaging();
+    await assertFails(setDoc(doc(alice(), 'conversations', 'dm_new'), { participants: ['alice', 'bob'] }));
+    await assertFails(updateDoc(doc(alice(), 'conversations', cid), { lastMessagePreview: 'forged' }));
+    await assertFails(deleteDoc(doc(alice(), 'conversations', cid)));
+    await assertFails(setDoc(doc(alice(), 'conversations', cid, 'messages', 'm2'), {
+      senderId: 'alice', text: 'forged', createdAt: serverTimestamp(), schemaVersion: 1,
+    }));
+    await assertFails(deleteDoc(doc(bob(), 'conversations', cid, 'messages', 'm1')));
+    await assertFails(updateDoc(doc(alice(), 'users/alice/conversationState', cid), { unread: 5 }));
+    await assertFails(setDoc(doc(alice(), 'users/alice/messagingState/inbox'), { unreadConversations: 0 }));
+    await assertFails(setDoc(doc(alice(), 'users/alice/blocks/bob'), { createdAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(alice(), 'users/alice/blocks/carol')));
+    await assertFails(setDoc(doc(alice(), 'messagingRate/alice'), { minute: 0 }));
+    await assertFails(setDoc(doc(alice(), 'messagingControl/v1'), { enabled: true }));
+  });
+  it('keeps per-user messaging state private to its owner', async () => {
+    await seedMessaging();
+    await assertSucceeds(getDoc(doc(alice(), 'users/alice/conversationState', cid)));
+    await assertSucceeds(getDoc(doc(alice(), 'users/alice/messagingState/inbox')));
+    await assertSucceeds(getDocs(collection(alice(), 'users/alice/blocks')));
+    await assertFails(getDoc(doc(bob(), 'users/alice/conversationState', cid)));
+    await assertFails(getDoc(doc(bob(), 'users/alice/messagingState/inbox')));
+    await assertFails(getDocs(collection(bob(), 'users/alice/blocks')));
+    await assertFails(getDoc(doc(alice(), 'messagingRate/alice')));
+    await assertFails(getDoc(doc(alice(), 'messagingControl/v1')));
+  });
+  it('denies reads while the account is being deleted', async () => {
+    await seedMessaging();
+    await env.withSecurityRulesDisabled(context =>
+      setDoc(doc(context.firestore(), 'accountDeletionLocks/alice'), { createdAt: new Date() }));
+    await assertFails(getDoc(doc(alice(), 'conversations', cid)));
+    await assertFails(getDoc(doc(alice(), 'conversations', cid, 'messages', 'm1')));
+    await assertFails(getDoc(doc(alice(), 'users/alice/messagingState/inbox')));
+    await assertSucceeds(getDoc(doc(bob(), 'conversations', cid)));
   });
 });
