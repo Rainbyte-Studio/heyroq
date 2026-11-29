@@ -174,7 +174,7 @@ export const AboutHeyroqModal: React.FC<AboutHeyroqModalProps> = ({
     <div
       id="about-heyroq-backdrop"
       onClick={onClose}
-      className="liquid-glass-backdrop fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
+      className="liquid-glass-backdrop fixed inset-0 z-[65] flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="about-heyroq-title"
@@ -183,16 +183,11 @@ export const AboutHeyroqModal: React.FC<AboutHeyroqModalProps> = ({
       <div
         id="about-heyroq-dialog"
         onClick={(e) => e.stopPropagation()}
-        className="liquid-glass-modal w-full sm:max-w-[440px] max-h-[92dvh] sm:max-h-[88vh] overflow-hidden flex flex-col text-[var(--heyroq-text-primary)] rounded-t-[28px] sm:rounded-[28px] relative"
+        className="liquid-glass-modal w-full sm:max-w-[440px] max-h-[92dvh] sm:max-h-[88vh] overflow-hidden flex flex-col text-[var(--heyroq-text-primary)] rounded-[24px] sm:rounded-[28px] relative"
       >
         <div className="flex-1 min-h-0 overflow-y-auto subtle-glass-scrollbar">
           {/* Sticky Translucent Window Header */}
-          <header className="heyroq-window-header sticky top-0 z-20 px-5 sm:px-6 pt-3 sm:pt-4 pb-3.5">
-            {/* Mobile grab handle */}
-            <div
-              className="w-10 h-1 rounded-full bg-slate-900/15 dark:bg-white/20 mx-auto mb-3 sm:hidden"
-              aria-hidden="true"
-            />
+          <header className="heyroq-window-header sticky top-0 z-20 px-5 sm:px-6 pt-4 pb-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5 flex-wrap min-w-0">
                 <Wordmark id="about-heyroq-wordmark" size="modal" />
