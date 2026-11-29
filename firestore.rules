@@ -90,9 +90,70 @@ service cloud.firestore {
         hasUsernameClaim(request.auth.uid, getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data);
     }
 
+    // Public profile fields a client may write. Server-owned fields (counters,
+    // countriesCount, citiesCount, deletionStatus) are written only by the Admin SDK.
+    function userCreateKeys() {
+      return ['id', 'uid', 'username', 'usernameLower', 'displayName', 'displayNameLower',
+              'photoURL', 'avatarUrl', 'bio', 'createdAt', 'updatedAt',
+              'followersCount', 'followingCount', 'pinsCount', 'role'];
+    }
+
+    function userEditableKeys() {
+      return ['displayName', 'displayNameLower', 'bio', 'photoURL', 'avatarUrl',
+              'updatedAt', 'username', 'usernameLower'];
+    }
+
+    function optionalString(data, key, maxSize) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxSize);
+    }
+
+    function validProfileStrings(data) {
+      return optionalString(data, 'displayNameLower', 100) &&
+             optionalString(data, 'bio', 1000) &&
+             optionalString(data, 'photoURL', 2048) &&
+             optionalString(data, 'avatarUrl', 2048) &&
+             optionalString(data, 'updatedAt', 40);
+    }
+
+    // On update only the changed fields are checked, so legacy documents with
+    // older value shapes (for example a timestamp updatedAt) stay editable.
+    function changedString(data, changed, key, maxSize) {
+      return !(key in changed) || (data[key] is string && data[key].size() <= maxSize);
+    }
+
+    function validChangedProfileStrings(data, changed) {
+      return changedString(data, changed, 'displayNameLower', 100) &&
+             changedString(data, changed, 'photoURL', 2048) &&
+             changedString(data, changed, 'avatarUrl', 2048) &&
+             changedString(data, changed, 'updatedAt', 40);
+    }
+
+    // Client timestamps: a server timestamp, or an ISO-8601 UTC string from
+    // new Date().toISOString() that is at most 1 hour ahead of and 1 day behind
+    // the server clock. Stops pinning content to the top of "Recent" with
+    // future dates while tolerating ordinary device clock skew.
+    function isoToTimestamp(value) {
+      let parts = value.split('T');
+      let day = parts[0].split('-');
+      let time = parts[1].split(':');
+      return timestamp.date(int(day[0]), int(day[1]), int(day[2])) +
+             duration.time(int(time[0]), int(time[1]), int(time[2].split('[.]')[0]), 0);
+    }
+
+    function isRecentClientTime(value) {
+      return (value is timestamp && value == request.time) ||
+        (value is string &&
+         value.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z') &&
+         isoToTimestamp(value) <= request.time + duration.value(1, 'h') &&
+         isoToTimestamp(value) >= request.time - duration.value(1, 'd'));
+    }
+
     // User profile creation validation
     function isValidUserCreate(data, userId) {
       return (
+        data.keys().hasOnly(userCreateKeys()) &&
+        (!('id' in data) || data.id == userId) &&
+        validProfileStrings(data) &&
         data.username is string && data.username.size() >= 2 && data.username.size() <= 50 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
         !('email' in data) &&
@@ -112,6 +173,8 @@ service cloud.firestore {
     function isValidUserUpdate(userId) {
       return (
         isOwner(userId) && isActiveUser(userId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(userEditableKeys()) &&
+        validChangedProfileStrings(request.resource.data, request.resource.data.diff(resource.data).affectedKeys()) &&
         !request.resource.data.diff(resource.data).addedKeys().hasAny(['email']) &&
         !request.resource.data.diff(resource.data).changedKeys().hasAny(['email']) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -223,8 +286,9 @@ service cloud.firestore {
                     !request.resource.data.diff(resource.data).addedKeys().hasAny(['email']) &&
                     !request.resource.data.diff(resource.data).changedKeys().hasAny(['email']);
 
-      // Only owner or admin may delete profile
-      allow delete: if isOwner(userId) || isAdmin();
+      // Profiles are removed by the deleteUserAccount callable (Admin SDK), which also
+      // releases the username and cleans up pins. Clients cannot delete directly.
+      allow delete: if isAdmin();
 
       // Followers Subcollection: users/{userId}/followers/{followerId}
       match /followers/{followerId} {
@@ -458,6 +522,7 @@ service cloud.firestore {
       allow create: if progressionActivityOpen() && (isSignedIn() && isActiveUser(request.auth.uid) &&
                        request.resource.data.userId == request.auth.uid &&
                        isValidPin(request.resource.data) &&
+                       isRecentClientTime(request.resource.data.createdAt) &&
                        validPinAccess(request.resource.data) &&
                        (request.resource.data.publicAccess || request.resource.data.get('imageUrls', []) == [] ||
                         hasCheckedPinImagesAfter(request.resource.data)) &&
@@ -516,6 +581,7 @@ service cloud.firestore {
                          request.resource.data.userId == request.auth.uid &&
                          (!('pinId' in request.resource.data) || request.resource.data.pinId == pinId) &&
                          isValidComment(request.resource.data) &&
+                         isRecentClientTime(request.resource.data.createdAt) &&
                          validReply(pinId, request.resource.data) &&
                          hasCanonicalCommentIdentity(request.resource.data));
 
