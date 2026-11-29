@@ -323,6 +323,18 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "blocks",
+      "queryScope": "COLLECTION_GROUP",
+      "apiScope": "ANY_API",
+      "density": "DENSE",
+      "fields": [
+        {
+          "fieldPath": "blockedUid",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": []

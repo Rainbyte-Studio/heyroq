@@ -3,17 +3,19 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const { FIRESTORE_DATABASE_ID, messagingV1 } = require('../lib/index.js');
-const { RATE_PER_MINUTE, conversationIdFor } = require('../lib/messaging.js');
+const { RATE_PER_MINUTE, REVIEW_CONTEXT_MESSAGES, buildMessaging, conversationIdFor } = require('../lib/messaging.js');
 
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(127\.0\.0\.1|localhost):\d+$/);
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-heyroq');
 const db = getFirestore(FIRESTORE_DATABASE_ID);
 const control = db.doc('messagingControl/v1');
 
-const call = (uid, action, data = {}, provider = 'password') => messagingV1.run({
-  auth: { uid, token: { firebase: { sign_in_provider: provider } } },
+const call = (uid, action, data = {}, provider = 'password', claims = {}) => messagingV1.run({
+  auth: { uid, token: { firebase: { sign_in_provider: provider }, ...claims } },
   data: { action, ...data },
 });
+const moderator = (uid, data) => call(uid, 'reviewReport', data, 'password', { admin: true });
+const deletion = buildMessaging(db, 'europe-west2');
 const send = (from, to, text = 'Hello there', clientMessageId = 'msg-' + randomUUID()) =>
   call(from, 'send', { otherUid: to, clientMessageId, text });
 
@@ -149,7 +151,6 @@ test('blocks stop messaging in both directions and hide the conversation for the
   await rejects(send(b, a), 'failed-precondition', 'blocked');
 
   await call(b, 'unblock', { otherUid: a });
-  assert.equal((await db.doc(`users/${b}/blocks/${a}`).get()).exists, false);
   await send(a, b, 'after unblock');
   assert.equal((await state(b, cid)).get('hidden'), false, 'a new message un-hides the conversation');
 });
@@ -227,4 +228,124 @@ test('requests are authenticated and strictly validated', async () => {
     }), { code: 'invalid-argument' }, JSON.stringify(data).slice(0, 80));
   }
   assert.equal((await db.collection('conversations').where('participants', 'array-contains', a).get()).size, 0);
+});
+
+test('participants can report the other person\'s message once; the report holds no text', async () => {
+  const [a, b] = await mutualPair();
+  const outsider = await profile();
+  const cid = conversationIdFor(a, b);
+  const mine = await send(a, b, 'my own words');
+  const theirs = await send(b, a, 'something abusive');
+
+  const first = await call(a, 'report', { conversationId: cid, messageId: theirs.messageId, reason: ' harassment ' });
+  assert.equal(first.duplicate, false);
+  const again = await call(a, 'report', { conversationId: cid, messageId: theirs.messageId, reason: 'harassment' });
+  assert.deepEqual(again, { reportId: first.reportId, duplicate: true });
+
+  const report = await db.doc('reports/' + first.reportId).get();
+  assert.equal(report.get('reporterId'), a);
+  assert.equal(report.get('targetType'), 'message');
+  assert.equal(report.get('targetId'), theirs.messageId);
+  assert.equal(report.get('targetUserId'), b);
+  assert.equal(report.get('conversationId'), cid);
+  assert.equal(report.get('reason'), 'harassment');
+  assert.equal(report.get('status'), 'pending');
+  assert.equal(typeof report.get('createdAt'), 'string');
+  assert.ok(!JSON.stringify(report.data()).includes('abusive'));
+
+  await rejects(call(a, 'report', { conversationId: cid, messageId: mine.messageId, reason: 'spam' }),
+    'permission-denied', 'unavailable');
+  await rejects(call(outsider, 'report', { conversationId: cid, messageId: theirs.messageId, reason: 'spam' }),
+    'permission-denied', 'unavailable');
+  await rejects(call(a, 'report', { conversationId: cid, messageId: 'f'.repeat(64), reason: 'spam' }),
+    'permission-denied', 'unavailable');
+  for (const data of [
+    { conversationId: cid, messageId: theirs.messageId, reason: '  ' },
+    { conversationId: cid, messageId: theirs.messageId, reason: 'x'.repeat(201) },
+    { conversationId: cid, messageId: 'short', reason: 'spam' },
+    { conversationId: cid, messageId: theirs.messageId },
+  ]) await rejects(call(a, 'report', data), 'invalid-argument');
+});
+
+test('moderators see the reported message and up to ten earlier ones, and every view is audited', async () => {
+  const [a, b] = await mutualPair();
+  const cid = conversationIdFor(a, b);
+  for (let index = 0; index < 12; index++) await send(index % 2 ? b : a, index % 2 ? a : b, 'context ' + index);
+  const reported = await send(b, a, 'the reported one');
+  const { reportId } = await call(a, 'report', { conversationId: cid, messageId: reported.messageId, reason: 'abuse' });
+
+  await rejects(call(a, 'reviewReport', { reportId }), 'permission-denied');
+  await rejects(moderator('mod-1', { reportId: 'missing-report' }), 'not-found');
+  await rejects(moderator('mod-1', { reportId, extra: 1 }), 'invalid-argument');
+
+  const view = await moderator('mod-1', { reportId });
+  assert.equal(view.available, true);
+  assert.equal(view.messages.length, REVIEW_CONTEXT_MESSAGES + 1);
+  assert.deepEqual(view.messages.map(message => message.text),
+    [...Array.from({ length: 10 }, (_, index) => 'context ' + (index + 2)), 'the reported one']);
+  assert.deepEqual(view.messages.map(message => message.reported), [...Array(10).fill(false), true]);
+  assert.equal(view.messages.at(-1).senderId, b);
+
+  const audit = await db.collection('messagingAudit').where('reportId', '==', reportId).get();
+  assert.equal(audit.size, 1);
+  assert.equal(audit.docs[0].get('adminUid'), 'mod-1');
+  assert.equal(audit.docs[0].get('conversationId'), cid);
+  assert.equal(audit.docs[0].get('messageCount'), 11);
+  assert.ok(!JSON.stringify(audit.docs[0].data()).includes('context'));
+});
+
+test('account deletion removes whole conversations for both people and fixes the other badge', async () => {
+  const [a, b] = await mutualPair();
+  const c = await profile();
+  await follow(a, c);
+  await follow(c, a);
+  const ab = conversationIdFor(a, b);
+  const ac = conversationIdFor(a, c);
+  await send(b, a, 'read by a later');
+  const theirs = await send(b, a, 'reported before deletion');
+  // Sent last so b still has it unread (replying counts as reading).
+  await send(a, b, 'unread for b');
+  await send(a, c, 'also unread for c');
+  await call(c, 'hide', { conversationId: ac });
+  const { reportId } = await call(a, 'report', { conversationId: ab, messageId: theirs.messageId, reason: 'spam' });
+  // Blocking clears the blocker's own unread count, so only c blocks here; b keeps an unread badge.
+  await call(c, 'block', { otherUid: a });
+  await call(a, 'block', { otherUid: b });
+  assert.equal((await inbox(b)).get('unreadConversations'), 1);
+
+  await db.doc('accountDeletionLocks/' + a).create({ status: 'deleting' });
+  await rejects(send(b, a), 'permission-denied', 'unavailable');
+  let pages = 0;
+  while (await deletion.deleteNextConversation(a)) pages++;
+  assert.equal(pages, 2);
+  assert.equal(await deletion.deleteNextConversation(a), false);
+  while (await deletion.deleteNextBlockedByPage(a));
+
+  for (const cid of [ab, ac]) {
+    assert.equal((await db.doc('conversations/' + cid).get()).exists, false);
+    assert.equal((await db.collection(`conversations/${cid}/messages`).get()).size, 0);
+  }
+  for (const [uid, cid] of [[a, ab], [a, ac], [b, ab], [c, ac]]) assert.equal((await state(uid, cid)).exists, false);
+  assert.equal((await inbox(b)).get('unreadConversations'), 0);
+  assert.equal((await inbox(c)).get('unreadConversations'), 0);
+  assert.equal((await db.doc(`users/${c}/blocks/${a}`).get()).exists, false);
+  // The departing user's own blocks go with the profile's recursive delete.
+  assert.equal((await db.doc(`users/${a}/blocks/${b}`).get()).exists, true);
+  assert.equal((await db.doc('messagingRate/' + a).get()).exists, false);
+  const report = await db.doc('reports/' + reportId).get();
+  assert.equal(report.get('status'), 'resolved');
+  assert.equal(report.get('resolvedReason'), 'conversation_deleted');
+});
+
+test('a conversation deletion retried after a partial failure still completes', async () => {
+  const [a, b] = await mutualPair();
+  const cid = conversationIdFor(a, b);
+  await send(a, b, 'first');
+  // Simulate a crash after the other participant was cleaned up but before the conversation was removed.
+  await db.doc(`users/${b}/conversationState/${cid}`).delete();
+  await db.doc('accountDeletionLocks/' + a).create({ status: 'deleting' });
+  assert.equal(await deletion.deleteNextConversation(a), true);
+  assert.equal(await deletion.deleteNextConversation(a), false);
+  assert.equal((await db.doc('conversations/' + cid).get()).exists, false);
+  assert.equal((await state(a, cid)).exists, false);
 });

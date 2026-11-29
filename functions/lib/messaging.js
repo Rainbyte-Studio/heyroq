@@ -1,10 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RATE_PER_DAY = exports.RATE_PER_MINUTE = exports.PREVIEW_MAX_LENGTH = exports.MESSAGE_MAX_LENGTH = void 0;
+exports.REVIEW_CONTEXT_MESSAGES = exports.REPORT_REASON_MAX_LENGTH = exports.RATE_PER_DAY = exports.RATE_PER_MINUTE = exports.PREVIEW_MAX_LENGTH = exports.MESSAGE_MAX_LENGTH = void 0;
 exports.validUid = validUid;
 exports.conversationIdFor = conversationIdFor;
 exports.messageIdFor = messageIdFor;
 exports.normalizeMessageText = normalizeMessageText;
+exports.reportIdFor = reportIdFor;
+exports.normalizeReportReason = normalizeReportReason;
+exports.isAdminToken = isAdminToken;
 exports.previewOf = previewOf;
 exports.nextRate = nextRate;
 exports.buildMessaging = buildMessaging;
@@ -29,6 +32,11 @@ const DAY = 86_400_000;
 const UID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const CLIENT_MESSAGE_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const CONVERSATION_ID_PATTERN = /^dm_[a-f0-9]{64}$/;
+const MESSAGE_ID_PATTERN = /^[a-f0-9]{64}$/;
+const REPORT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+exports.REPORT_REASON_MAX_LENGTH = 200;
+/** Messages shown to a moderator before the reported one (decision D4). */
+exports.REVIEW_CONTEXT_MESSAGES = 10;
 // C0 controls except tab (\u0009) and newline (\u000A), plus DEL and C1 controls.
 const DISALLOWED_CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 const sha256 = (value) => (0, node_crypto_1.createHash)('sha256').update(value).digest('hex');
@@ -52,6 +60,21 @@ function normalizeMessageText(raw) {
     return length >= 1 && length <= exports.MESSAGE_MAX_LENGTH ? text : null;
 }
 /** Single-line preview for the conversation list, counted in code points. */
+function reportIdFor(reporterId, conversationId, messageId) {
+    return 'msg_' + sha256(reporterId + ':' + conversationId + ':' + messageId);
+}
+/** Single-line report reason, 1-200 code points, or null. */
+function normalizeReportReason(raw) {
+    if (typeof raw !== 'string')
+        return null;
+    const reason = raw.replace(DISALLOWED_CONTROL, ' ').replace(/\s+/g, ' ').trim();
+    const length = [...reason].length;
+    return length >= 1 && length <= exports.REPORT_REASON_MAX_LENGTH ? reason : null;
+}
+/** Mirrors the custom-claim part of the Firestore rules' isAdmin(). */
+function isAdminToken(token) {
+    return token?.admin === true || token?.role === 'admin';
+}
 function previewOf(text) {
     const flat = text.replace(/\s+/g, ' ').trim();
     const chars = [...flat];
@@ -184,8 +207,9 @@ function buildMessaging(db, region) {
                     tx.delete(existing.ref);
                 return;
             }
+            // blockedUid lets account deletion find blocks that point at a deleted user.
             if (!existing.exists)
-                tx.create(existing.ref, { createdAt: firestore_1.Timestamp.now() });
+                tx.create(existing.ref, { blockedUid: otherUid, createdAt: firestore_1.Timestamp.now() });
             // Blocking also hides the conversation for the blocker.
             if (myState.exists) {
                 const unread = safeCount(myState.get('unread'));
@@ -198,6 +222,156 @@ function buildMessaging(db, region) {
                 }
             }
         });
+    }
+    /**
+     * Reports another participant's message. The report holds ids only, never the
+     * text; a moderator reads the message through reviewReport. Idempotent per
+     * reporter and message.
+     */
+    async function report(uid, conversationId, messageId, reason) {
+        const conversationRef = conversation(conversationId);
+        const messageRef = conversationRef.collection('messages').doc(messageId);
+        const reportRef = db.collection('reports').doc(reportIdFor(uid, conversationId, messageId));
+        return db.runTransaction(async (tx) => {
+            const [me, myLock, current, message, existing] = await tx.getAll(user(uid), lock(uid), conversationRef, messageRef, reportRef);
+            if (!allowedAccount(me, myLock))
+                fail('unavailable');
+            const participants = current.get('participants');
+            if (!current.exists || !Array.isArray(participants) || !participants.includes(uid) ||
+                !message.exists || message.get('senderId') === uid)
+                fail('unavailable');
+            if (existing.exists)
+                return { reportId: reportRef.id, duplicate: true };
+            tx.create(reportRef, {
+                reporterId: uid,
+                targetType: 'message',
+                targetId: messageId,
+                targetUserId: message.get('senderId'),
+                conversationId,
+                reason,
+                details: '',
+                pinId: '',
+                status: 'pending',
+                // ISO string, matching client-created reports so the admin list orders them together.
+                createdAt: new Date().toISOString(),
+                schemaVersion: 1,
+            });
+            return { reportId: reportRef.id, duplicate: false };
+        });
+    }
+    /**
+     * Moderator view of a reported message (decision D4): the message plus up to
+     * REVIEW_CONTEXT_MESSAGES earlier messages from the same conversation, nothing
+     * else. Every call is recorded in messagingAudit without message text.
+     */
+    async function reviewReport(adminUid, reportId) {
+        const reportDoc = await db.collection('reports').doc(reportId).get();
+        if (!reportDoc.exists || reportDoc.get('targetType') !== 'message') {
+            throw new https_1.HttpsError('not-found', 'Message report not found.');
+        }
+        const conversationId = reportDoc.get('conversationId');
+        const messageId = reportDoc.get('targetId');
+        if (typeof conversationId !== 'string' || !CONVERSATION_ID_PATTERN.test(conversationId) ||
+            typeof messageId !== 'string' || !MESSAGE_ID_PATTERN.test(messageId)) {
+            throw new https_1.HttpsError('not-found', 'Message report not found.');
+        }
+        const messages = conversation(conversationId).collection('messages');
+        const reported = await messages.doc(messageId).get();
+        let context = [];
+        if (reported.exists) {
+            const before = await messages.where('createdAt', '<', reported.get('createdAt'))
+                .orderBy('createdAt', 'desc').limit(exports.REVIEW_CONTEXT_MESSAGES).get();
+            context = before.docs.reverse();
+        }
+        const view = (doc) => ({
+            id: doc.id,
+            senderId: doc.get('senderId'),
+            text: doc.get('text'),
+            createdAt: doc.get('createdAt').toMillis(),
+            reported: doc.id === messageId,
+        });
+        await db.collection('messagingAudit').add({
+            action: 'reviewReport',
+            adminUid,
+            reportId,
+            conversationId,
+            messageCount: context.length + (reported.exists ? 1 : 0),
+            at: firestore_1.Timestamp.now(),
+        });
+        return {
+            reportId,
+            available: reported.exists,
+            messages: reported.exists ? [...context, reported].map(view) : [],
+        };
+    }
+    /**
+     * Account deletion: removes one conversation of the departing user for both
+     * participants (decision D2). Returns false when none are left. Safe to
+     * retry: the departing user's own state document is deleted last, so a failed
+     * page is found again on the next attempt. Sends are refused meanwhile because
+     * the deletion lock makes the account unavailable.
+     */
+    async function deleteNextConversation(userId) {
+        const page = await user(userId).collection('conversationState').limit(1).get();
+        if (page.empty)
+            return false;
+        const mine = page.docs[0];
+        const conversationRef = conversation(mine.id);
+        const current = await conversationRef.get();
+        const participants = Array.isArray(current.get('participants')) ? current.get('participants') : [];
+        const others = new Set();
+        for (const candidate of [mine.get('otherUid'), ...participants]) {
+            if (validUid(candidate) && candidate !== userId)
+                others.add(candidate);
+        }
+        for (const otherUid of others) {
+            await db.runTransaction(async (tx) => {
+                const [theirState, theirInbox] = await tx.getAll(state(otherUid, mine.id), inbox(otherUid));
+                if (!theirState.exists)
+                    return;
+                tx.delete(theirState.ref);
+                if (safeCount(theirState.get('unread')) > 0 && theirInbox.exists) {
+                    tx.set(theirInbox.ref, {
+                        unreadConversations: Math.max(0, safeCount(theirInbox.get('unreadConversations')) - 1),
+                        revision: safeCount(theirInbox.get('revision')) + 1,
+                    }, { merge: true });
+                }
+            });
+        }
+        // Reports about this conversation can no longer be reviewed once it is gone.
+        const reports = await db.collection('reports').where('conversationId', '==', mine.id).get();
+        const pending = reports.docs.filter(doc => doc.get('targetType') === 'message' && doc.get('status') === 'pending');
+        for (let index = 0; index < pending.length; index += 400) {
+            const batch = db.batch();
+            for (const doc of pending.slice(index, index + 400)) {
+                batch.update(doc.ref, {
+                    status: 'resolved',
+                    resolvedReason: 'conversation_deleted',
+                    resolvedAt: firestore_1.Timestamp.now(),
+                });
+            }
+            await batch.commit();
+        }
+        await db.recursiveDelete(conversationRef);
+        await mine.ref.delete();
+        return true;
+    }
+    /**
+     * Account deletion: removes other users' blocks that point at the departing
+     * user, then the user's rate counters. Returns false when nothing is left.
+     * The user's own blocks go with the profile's recursive delete.
+     */
+    async function deleteNextBlockedByPage(userId) {
+        const page = await db.collectionGroup('blocks').where('blockedUid', '==', userId).limit(100).get();
+        if (page.empty) {
+            await rate(userId).delete();
+            return false;
+        }
+        const batch = db.batch();
+        for (const doc of page.docs)
+            batch.delete(doc.ref);
+        await batch.commit();
+        return true;
     }
     const api = (0, https_1.onCall)({ region, maxInstances: 10 }, async (request) => {
         const uid = request.auth?.uid;
@@ -230,6 +404,27 @@ function buildMessaging(db, region) {
                 await settle(uid, conversationId, fields.action === 'hide');
                 return { ok: true };
             }
+            case 'report': {
+                if (!hasExactly(fields, ['action', 'conversationId', 'messageId', 'reason']))
+                    throw invalid();
+                const { conversationId, messageId } = fields;
+                const reason = normalizeReportReason(fields.reason);
+                if (typeof conversationId !== 'string' || !CONVERSATION_ID_PATTERN.test(conversationId) ||
+                    typeof messageId !== 'string' || !MESSAGE_ID_PATTERN.test(messageId) || reason === null)
+                    throw invalid();
+                return report(uid, conversationId, messageId, reason);
+            }
+            case 'reviewReport': {
+                if (!isAdminToken(request.auth?.token)) {
+                    throw new https_1.HttpsError('permission-denied', 'Moderator access is required.');
+                }
+                if (!hasExactly(fields, ['action', 'reportId']))
+                    throw invalid();
+                const { reportId } = fields;
+                if (typeof reportId !== 'string' || !REPORT_ID_PATTERN.test(reportId))
+                    throw invalid();
+                return reviewReport(uid, reportId);
+            }
             case 'block':
             case 'unblock': {
                 if (!hasExactly(fields, ['action', 'otherUid']))
@@ -244,6 +439,6 @@ function buildMessaging(db, region) {
                 throw invalid();
         }
     });
-    return { api };
+    return { api, deleteNextConversation, deleteNextBlockedByPage };
 }
 //# sourceMappingURL=messaging.js.map

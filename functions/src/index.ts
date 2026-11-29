@@ -78,7 +78,8 @@ registerEngagementTrigger('onNotificationCommand', onNotificationCommand);
 export const pruneEngagementHistory = scheduledWorker(120, engagement.prune);
 export const engagementV1 = engagement.api;
 // Direct messaging Phase 1. Gated by messagingControl/v1 { enabled: true }; absent means disabled.
-export const messagingV1 = buildMessaging(db, FUNCTION_REGION).api;
+const messaging = buildMessaging(db, FUNCTION_REGION);
+export const messagingV1 = messaging.api;
 
 const avatarBucketName = 'rainbyte-studio.firebasestorage.app';
 const avatarContentTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/avif']);
@@ -1112,10 +1113,10 @@ async function forEachAccountDeletionPage(
 }
 
 type DeletionPhase = 'likes' | 'comments' | 'legacyLikes' | 'following' | 'followers' |
-  'reporterReports' | 'targetReports' | 'pins' | 'avatars' | 'profile' | 'auth' | 'verifyAvatars';
+  'conversations' | 'blockedBy' | 'reporterReports' | 'targetReports' | 'pins' | 'avatars' | 'profile' | 'auth' | 'verifyAvatars';
 
 const deletionPhases: DeletionPhase[] = [
-  'likes', 'comments', 'legacyLikes', 'following', 'followers',
+  'likes', 'comments', 'legacyLikes', 'following', 'followers', 'conversations', 'blockedBy',
   'reporterReports', 'targetReports', 'pins', 'avatars', 'profile', 'auth', 'verifyAvatars',
 ];
 
@@ -1194,6 +1195,11 @@ async function deleteAccountPage(userId: string, phase: DeletionPhase, cursor?: 
       await batch.commit();
       return '';
     }
+    // Direct messages: whole conversations go for both people (decision D2).
+    case 'conversations':
+      return await messaging.deleteNextConversation(userId) ? '' : null;
+    case 'blockedBy':
+      return await messaging.deleteNextBlockedByPage(userId) ? '' : null;
     case 'reporterReports':
     case 'targetReports': {
       const field = phase === 'reporterReports' ? 'reporterId' : 'targetId';
