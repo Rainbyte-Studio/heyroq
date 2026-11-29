@@ -302,10 +302,11 @@ test('account deletion removes whole conversations for both people and fixes the
   const ab = conversationIdFor(a, b);
   const ac = conversationIdFor(a, c);
   await send(b, a, 'read by a later');
+  const theirs = await send(b, a, 'reported before deletion');
+  // Sent last so b still has it unread (replying counts as reading).
   await send(a, b, 'unread for b');
   await send(a, c, 'also unread for c');
   await call(c, 'hide', { conversationId: ac });
-  const theirs = await send(b, a, 'reported before deletion');
   const { reportId } = await call(a, 'report', { conversationId: ab, messageId: theirs.messageId, reason: 'spam' });
   // Blocking clears the blocker's own unread count, so only c blocks here; b keeps an unread badge.
   await call(c, 'block', { otherUid: a });
