@@ -6,6 +6,7 @@ import {
   TYPOGRAPHY_TOKENS,
 } from '../../config/brandConfig';
 import { APP_VERSION } from '../../config/version';
+import { messagingEnabled } from '../../config/messaging';
 import { AppLink } from '../../utils/appRoutes';
 import { InfoPageLayout, PageTocItem } from './InfoPageLayout';
 
@@ -253,9 +254,23 @@ export const TermsOfServicePage: React.FC = () => {
                 No Pre-Publication Screening:
               </strong>{' '}
               Heyroq does <strong>not</strong> currently run automated pre-publication content
-              moderation or real-time AI filtering on user uploads, nor does it currently provide
-              user-to-user blocking in the client UI.
+              moderation or real-time AI filtering on user uploads
+              {messagingEnabled
+                ? '. Blocking is available for direct messages only.'
+                : ', nor does it currently provide user-to-user blocking in the client UI.'}
             </li>
+            {messagingEnabled && (
+              <li id="terms-direct-messages">
+                <strong className="text-[var(--heyroq-text-primary)]">Direct Messages:</strong>{' '}
+                Direct messages are available only between people who follow each other, and the
+                rules in these Terms apply to them, including the prohibited content and conduct
+                in section 05. Do not use messages for spam, harassment, threats, or unsolicited
+                commercial content. Sending is rate limited. You can block a person or report a
+                message. A reported message, together with up to 10 earlier messages in that
+                conversation, may be reviewed by an administrator. Misuse of messaging may lead
+                to account suspension or termination under section 08.
+              </li>
+            )}
           </ul>
           <div className="liquid-glass-card rounded-xl p-4 space-y-1.5">
             <p className={`${TYPOGRAPHY_TOKENS.caption} text-amber-700 dark:text-amber-200 font-semibold`}>

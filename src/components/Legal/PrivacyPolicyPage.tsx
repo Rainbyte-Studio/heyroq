@@ -6,6 +6,7 @@ import {
   TYPOGRAPHY_TOKENS,
 } from '../../config/brandConfig';
 import { APP_VERSION } from '../../config/version';
+import { messagingEnabled } from '../../config/messaging';
 import { AppLink } from '../../utils/appRoutes';
 import { InfoPageLayout, PageTocItem } from './InfoPageLayout';
 
@@ -333,6 +334,46 @@ export const PrivacyPolicyPage: React.FC = () => {
               reports submitted via the Report dialog are visible strictly to administrators.
             </li>
           </ul>
+          {/* Direct messaging text ships with the feature: it renders only when the build enables messaging. */}
+          {messagingEnabled && (
+            <div id="privacy-direct-messages" className="space-y-2">
+              <p className={`${TYPOGRAPHY_TOKENS.body} text-[var(--heyroq-text-primary)]`}>
+                <strong>Direct Messages:</strong>
+              </p>
+              <ul className={`${TYPOGRAPHY_TOKENS.body} text-[var(--heyroq-text-secondary)] list-disc pl-5 space-y-2`}>
+                <li>
+                  <strong className="text-[var(--heyroq-text-primary)]">Who can message:</strong>{' '}
+                  You can exchange private one-to-one text messages only with people you follow who
+                  also follow you. Either person can block the other at any time.
+                </li>
+                <li>
+                  <strong className="text-[var(--heyroq-text-primary)]">What is stored:</strong>{' '}
+                  Each message stores its text (up to 2,000 characters), the sender&rsquo;s user ID
+                  and a timestamp. For each conversation we also store a short preview, unread counts
+                  and whether you hid it. To prevent abuse, we keep sending-rate counters for your
+                  account. Messages are visible only to the two participants in the app.
+                </li>
+                <li>
+                  <strong className="text-[var(--heyroq-text-primary)]">Encryption:</strong>{' '}
+                  Messages are encrypted in transit and at rest by Google Cloud, but they are{' '}
+                  <strong>not end-to-end encrypted</strong>. Rainbyte Studio can technically access
+                  stored messages.
+                </li>
+                <li>
+                  <strong className="text-[var(--heyroq-text-primary)]">Moderator access:</strong>{' '}
+                  We do not read conversations. When you report a message, an authorized administrator
+                  can view only that message and up to 10 earlier messages from the same conversation
+                  to review the report. Each such view is recorded. The report itself stores
+                  references, not the message text.
+                </li>
+                <li>
+                  <strong className="text-[var(--heyroq-text-primary)]">No push notifications:</strong>{' '}
+                  New messages show an unread badge inside Heyroq only. We do not send message
+                  content by email or push notification.
+                </li>
+              </ul>
+            </div>
+          )}
         </section>
 
         {/* 9. Data Retention & Account Deletion */}
@@ -365,6 +406,16 @@ export const PrivacyPolicyPage: React.FC = () => {
               Firebase Authentication account record.
               Pin photo cleanup follows the same reference checks as individual pin deletion.
             </li>
+            {messagingEnabled && (
+              <li>
+                <strong className="text-[var(--heyroq-text-primary)]">Direct Messages:</strong>{' '}
+                Messages are kept until one of the participants deletes their account. Hiding a
+                conversation only removes it from your own list. When an account is deleted, every
+                conversation it took part in is deleted for both people, including all messages,
+                and any blocks involving that account are removed. Moderation audit records keep
+                references only, not message text.
+              </li>
+            )}
           </ul>
           <div className="liquid-glass-card rounded-xl p-4 space-y-1.5">
             <p className={`${TYPOGRAPHY_TOKENS.caption} text-amber-700 dark:text-amber-200 font-semibold`}>
