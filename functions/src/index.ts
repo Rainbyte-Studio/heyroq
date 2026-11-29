@@ -12,6 +12,7 @@ import { cleanupPinImages, reconcilePinImages } from './pinImageCleanup';
 import { handlePinImageUpload, matchesImageSignature } from './pinImageUpload';
 import { readPublicPinImage, readRestrictedPinImage } from './pinImageAccess';
 import { buildEngagement } from './engagement';
+import { buildMessaging } from './messaging';
 import { discoveryLocationKey, eligibleDiscoveryIds } from './progressionLocation';
 import {
   configuredGeographicPolicy, geographicReceiptForPin, MAX_GEOGRAPHY_PINS_PER_UTC_DAY,
@@ -76,6 +77,8 @@ registerEngagementTrigger('onNotificationCommand', onNotificationCommand);
 
 export const pruneEngagementHistory = scheduledWorker(120, engagement.prune);
 export const engagementV1 = engagement.api;
+// Direct messaging Phase 1. Gated by messagingControl/v1 { enabled: true }; absent means disabled.
+export const messagingV1 = buildMessaging(db, FUNCTION_REGION).api;
 
 const avatarBucketName = 'rainbyte-studio.firebasestorage.app';
 const avatarContentTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/avif']);
