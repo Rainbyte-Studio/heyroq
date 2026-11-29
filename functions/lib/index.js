@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteUserAccount = exports.reconcileAccountDeletion = exports.recalculateProgression = exports.onUserProfileUpdatedProgression = exports.onPinUpdatedProgression = exports.onPinCreatedProgression = exports.onPinDeleted = exports.reconcilePinImageCleanup = exports.onUserFollowerDeleted = exports.onUserFollowerCreated = exports.onPinCommentDeleted = exports.onPinCommentCreated = exports.onPinLikeDeleted = exports.onPinLikeCreated = exports.publicPinImageV1 = exports.pinImageAccessV1 = exports.pinImageUpload = exports.onAccountAvatarFinalized = exports.uploadProfileAvatar = exports.onUserProfileUpdated = exports.engagementV1 = exports.pruneEngagementHistory = exports.onNotificationCommand = exports.onActivityProgressionV11Level = exports.onActivityProgressionV11Xp = exports.onNotificationFollow = exports.onNotificationComment = exports.onNotificationLike = exports.onActivityPinPublished = exports.FUNCTION_REGION = exports.FIRESTORE_DATABASE_ID = void 0;
+exports.deleteUserAccount = exports.reconcileAccountDeletion = exports.recalculateProgression = exports.onUserProfileUpdatedProgression = exports.onPinUpdatedProgression = exports.onPinCreatedProgression = exports.onPinDeleted = exports.reconcilePinImageCleanup = exports.onUserFollowerDeleted = exports.onUserFollowerCreated = exports.onPinCommentDeleted = exports.onPinCommentCreated = exports.onPinLikeDeleted = exports.onPinLikeCreated = exports.publicPinImageV1 = exports.pinImageAccessV1 = exports.pinImageUpload = exports.onAccountAvatarFinalized = exports.uploadProfileAvatar = exports.onUserProfileUpdated = exports.messagingV1 = exports.engagementV1 = exports.pruneEngagementHistory = exports.onNotificationCommand = exports.onActivityProgressionV11Level = exports.onActivityProgressionV11Xp = exports.onNotificationFollow = exports.onNotificationComment = exports.onNotificationLike = exports.onActivityPinPublished = exports.FUNCTION_REGION = exports.FIRESTORE_DATABASE_ID = void 0;
 exports.updateUserProgressionServer = updateUserProgressionServer;
 exports.updateProgressionForCreatedPin = updateProgressionForCreatedPin;
 exports.cleanAccountReports = cleanAccountReports;
@@ -18,6 +18,7 @@ const pinImageCleanup_1 = require("./pinImageCleanup");
 const pinImageUpload_1 = require("./pinImageUpload");
 const pinImageAccess_1 = require("./pinImageAccess");
 const engagement_1 = require("./engagement");
+const messaging_1 = require("./messaging");
 const progressionLocation_1 = require("./progressionLocation");
 const geographicProgression_1 = require("./geographicProgression");
 const progressionConfig_1 = require("./progressionConfig");
@@ -56,6 +57,8 @@ registerEngagementTrigger('onActivityProgressionV11Level', exports.onActivityPro
 registerEngagementTrigger('onNotificationCommand', exports.onNotificationCommand);
 exports.pruneEngagementHistory = scheduledWorker(120, engagement.prune);
 exports.engagementV1 = engagement.api;
+// Direct messaging Phase 1. Gated by messagingControl/v1 { enabled: true }; absent means disabled.
+exports.messagingV1 = (0, messaging_1.buildMessaging)(db, exports.FUNCTION_REGION).api;
 const avatarBucketName = 'rainbyte-studio.firebasestorage.app';
 const avatarContentTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/avif']);
 const maxAvatarBytes = 10 * 1024 * 1024;
