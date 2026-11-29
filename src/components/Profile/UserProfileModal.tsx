@@ -39,7 +39,9 @@ import {
   ChevronRight,
   AlertCircle,
   Bell,
+  MessageCircle,
 } from 'lucide-react';
+import { subscribeToMutualFollow } from '../../services/messagingService';
 import { APP_VERSION } from '../../config/version';
 import { OPERATOR_IDENTITY } from '../../config/brandConfig';
 import { AppLink } from '../../utils/appRoutes';
@@ -57,6 +59,8 @@ interface UserProfileModalProps {
   onAvatarUpdated?: (userId: string, newAvatarUrl: string) => void;
   onAccountDeleted?: () => void;
   initialOpenAccountSecurity?: boolean;
+  /** Present only when direct messaging is enabled; the button shows for mutual followers. */
+  onMessage?: (userId: string) => void;
 }
 
 const ProfilePinImage: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
@@ -94,6 +98,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   onAvatarUpdated,
   onAccountDeleted,
   initialOpenAccountSecurity = false,
+  onMessage,
 }) => {
   const {
     user,
@@ -215,6 +220,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   }, [userId]);
 
   const isMe = Boolean(user?.uid && userId && user.uid === userId);
+  const [canMessage, setCanMessage] = useState(false);
+  const messagingViewer = onMessage && user && !user.isAnonymous && !isMe ? user.uid : null;
+  useEffect(() => {
+    setCanMessage(false);
+    if (!messagingViewer) return;
+    return subscribeToMutualFollow(messagingViewer, userId, setCanMessage);
+  }, [messagingViewer, userId]);
   const currentAvatarUrl = profile?.avatarUrl || profile?.photoURL || '';
   const hasCustomAvatar = isCustomUploadedAvatarUrl(currentAvatarUrl);
 
@@ -702,6 +714,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   </button>
                 </div>
               ) : (
+                <div className="flex items-center gap-2 shrink-0">
+                {canMessage && onMessage && (
+                  <button
+                    type="button"
+                    id="profile-message-btn"
+                    onClick={() => onMessage(userId)}
+                    className="liquid-glass-pill px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all duration-150 cursor-pointer min-h-[42px] sm:min-h-[40px] whitespace-nowrap heyroq-focus-ring shrink-0 text-[var(--heyroq-text-primary)]"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-[var(--brand-primary)]" aria-hidden="true" />
+                    <span>Message</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleToggleFollow}
@@ -724,6 +748,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     </>
                   )}
                 </button>
+                </div>
               )}
             </div>
 

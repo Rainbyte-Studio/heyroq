@@ -545,6 +545,9 @@ try {
   const engagementUid = (await db.doc('usernames/resumed_explorer').get()).get('uid');
   const engagementProfile = db.collection('users').doc(engagementUid);
   const bell = page.getByRole('button', { name: /^Notifications(?:, \d+ unread)?$/ });
+  // Direct messaging is off in this build (VITE_MESSAGING_ENABLED unset): no entry point renders.
+  await bell.waitFor();
+  assert.equal(await page.locator('#nav-messages-btn').count(), 0);
   await bell.press('Enter');
   const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
   const closeInbox = inbox.getByRole('button', { name: 'Close Notifications' });

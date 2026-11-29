@@ -44,6 +44,14 @@ jobs:
           mkdir -p "$HEYROQ_QA_SCREENSHOTS"
           "$HEYROQ_CHROMIUM_EXECUTABLE" --version
           npx --yes firebase-tools@14.27.0 emulators:exec --project demo-heyroq --only auth,firestore,functions,storage 'node tests/browser/run.mjs'
+      - name: Run direct messaging browser flow against local emulators
+        env:
+          FIREBASE_CONFIG: '{"projectId":"demo-heyroq","storageBucket":"demo-heyroq.appspot.com"}'
+          GCLOUD_PROJECT: demo-heyroq
+          GOOGLE_CLOUD_PROJECT: demo-heyroq
+        run: |
+          export HEYROQ_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          npx --yes firebase-tools@14.27.0 emulators:exec --project demo-heyroq --only auth,firestore,functions,storage 'node tests/browser/messaging.mjs'
       - uses: actions/upload-artifact@v4
         with:
           name: notifications-and-activity-screenshots

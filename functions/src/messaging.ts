@@ -91,6 +91,16 @@ export function nextRate(current: Record<string, unknown> | undefined, nowMs: nu
   return { minuteWindow, minuteCount: minuteCount + 1, dayWindow, dayCount: dayCount + 1 };
 }
 
+/**
+ * The kill switch: open for everyone when enabled is true. For a staged
+ * release, testerUids opens sending only when both people are listed.
+ */
+export function sendingOpen(settings: DocumentSnapshot, uid: string, otherUid: string) {
+  if (settings.get('enabled') === true) return true;
+  const testers = settings.get('testerUids');
+  return Array.isArray(testers) && testers.includes(uid) && testers.includes(otherUid);
+}
+
 function allowedAccount(user: DocumentSnapshot, lock: DocumentSnapshot) {
   return user.exists && !lock.exists && user.get('deletionStatus') !== 'deleting';
 }
@@ -143,7 +153,7 @@ export function buildMessaging(db: Firestore, region: string) {
         inbox(uid), inbox(otherUid),
       );
 
-      if (settings.get('enabled') !== true) fail('disabled');
+      if (!sendingOpen(settings, uid, otherUid)) fail('disabled');
       if (!allowedAccount(me, myLock) || !allowedAccount(other, otherLock)) fail('unavailable');
       // A retried send with the same client id returns the original message without new writes.
       if (existing.exists) {

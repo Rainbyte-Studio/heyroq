@@ -29,6 +29,7 @@ import {
   Info,
   HelpCircle,
   Bell,
+  MessageCircle,
   Activity,
   Settings,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ import { ThemePopoverButton, ThemeSelector } from '../Common/ThemeSelector';
 import { Wordmark } from '../Common/Wordmark';
 import { UserAvatar } from '../Common/UserAvatar';
 import { CloseButton } from '../Common/CloseButton';
+import { badgeLabel, messagesButtonLabel } from '../../utils/messagingLabels';
 
 interface NavbarProps {
   discoveryFilter: DiscoveryFilter;
@@ -51,6 +53,10 @@ interface NavbarProps {
   onOpenAuth: (mode?: 'signin' | 'signup') => void;
   onOpenProfile: (userId: string) => void;
   onToggleNotifications?: () => void;
+  /** Present only when direct messaging is enabled and the user can use it. */
+  onOpenMessages?: () => void;
+  messagesUnread?: number;
+  messagesOpen?: boolean;
   notificationUnread?: number;
   notificationsOpen?: boolean;
   onOpenSettings?: () => void;
@@ -86,6 +92,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onOpenProfile,
   onToggleNotifications,
+  onOpenMessages,
+  messagesUnread = 0,
+  messagesOpen = false,
   notificationUnread = 0,
   notificationsOpen = false,
   onOpenSettings,
@@ -588,6 +597,32 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>Drop Pin</span>
           </button>
 
+          {onOpenMessages && (
+            <button
+              type="button"
+              id="nav-messages-btn"
+              aria-haspopup="dialog"
+              aria-expanded={messagesOpen}
+              aria-label={messagesButtonLabel(messagesUnread)}
+              className={`liquid-glass-pill heyroq-focus-ring relative grid h-11 w-11 shrink-0 place-items-center rounded-full transition cursor-pointer ${
+                messagesOpen ? 'border-[var(--brand-primary)] text-[var(--brand-primary)]' : ''
+              }`}
+              onClick={() => {
+                setUserDropdownOpen(false);
+                onOpenMessages();
+              }}
+            >
+              <MessageCircle className="h-[18px] w-[18px]" aria-hidden="true" />
+              {messagesUnread > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="heyroq-btn-primary absolute -right-1 -top-1 min-w-5 rounded-full px-1 text-center text-[10px] font-bold leading-5"
+                >
+                  {badgeLabel(messagesUnread)}
+                </span>
+              )}
+            </button>
+          )}
           {onToggleNotifications && (
             <button
               type="button"
