@@ -349,3 +349,18 @@ test('a conversation deletion retried after a partial failure still completes', 
   assert.equal((await db.doc('conversations/' + cid).get()).exists, false);
   assert.equal((await state(a, cid)).exists, false);
 });
+
+test('the tester list opens sending only between listed accounts while the switch is off', async () => {
+  const [a, b] = await mutualPair();
+  const c = await profile();
+  await follow(a, c);
+  await follow(c, a);
+  await control.set({ enabled: false, testerUids: [a, b] });
+  const result = await send(a, b, 'staged release');
+  assert.equal(result.duplicate, false);
+  await send(b, a, 'reply');
+  await rejects(send(a, c), 'failed-precondition', 'disabled');
+  await rejects(send(c, a), 'failed-precondition', 'disabled');
+  await control.set({ testerUids: 'not-a-list' });
+  await rejects(send(a, b), 'failed-precondition', 'disabled');
+});

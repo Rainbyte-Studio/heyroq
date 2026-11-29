@@ -7,6 +7,8 @@ import { createSpotSearchMatcher, hasSpotSearchQuery } from './utils/spotSearch'
 import { Navbar } from './components/Navigation/Navbar';
 import { NotificationsPopover } from './components/Engagement/NotificationsPopover';
 import { subscribeToNotificationState } from './services/engagementService';
+import { subscribeToMessagingInbox } from './services/messagingInbox';
+import { messagingEnabled } from './config/messaging';
 import { getPublicUserProfile } from './services/userService';
 import { engagementDestination } from './utils/engagement';
 import { auth } from './lib/firebase';
@@ -69,6 +71,7 @@ const AboutHeyroqModal = lazyNamed(() => import('./components/Common/AboutHeyroq
 const SettingsWindow = lazyNamed(() => import('./components/Settings/SettingsWindow'), 'SettingsWindow');
 const NotificationsHistoryWindow = lazyNamed(() => import('./components/Engagement/NotificationsHistoryWindow'), 'NotificationsHistoryWindow');
 const ActivityWindow = lazyNamed(() => import('./components/Engagement/ActivityWindow'), 'ActivityWindow');
+const MessagesWindow = lazyNamed(() => import('./components/Messages/MessagesWindow'), 'MessagesWindow');
 const AboutPage = lazyNamed(() => import('./components/Legal/AboutPage'), 'AboutPage');
 const PrivacyPolicyPage = lazyNamed(() => import('./components/Legal/PrivacyPolicyPage'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyNamed(() => import('./components/Legal/TermsOfServicePage'), 'TermsOfServicePage');
@@ -233,6 +236,29 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
     );
   }, [engagementUid, engagementListenerAttempt]);
   const [overlayReturnFocusId, setOverlayReturnFocusId] = useState<string | undefined>(undefined);
+
+  // Direct messaging (Phase 1): everything below stays inert unless the build enables it.
+  const messagingUid = messagingEnabled ? engagementUid : undefined;
+  const [messagesState, setMessagesState] = useState<{ open: boolean; otherUid: string | null }>({ open: false, otherUid: null });
+  const [messagesUnread, setMessagesUnread] = useState<{ uid: string; count: number } | null>(null);
+  useEffect(() => {
+    setMessagesUnread(null);
+    setMessagesState({ open: false, otherUid: null });
+    if (!messagingUid) return;
+    return subscribeToMessagingInbox(
+      messagingUid,
+      (count) => setMessagesUnread({ uid: messagingUid, count }),
+      () => setMessagesUnread(null)
+    );
+  }, [messagingUid]);
+  const messagesUnreadCount = messagesUnread?.uid === messagingUid ? messagesUnread?.count ?? 0 : 0;
+  const openMessages = useCallback((otherUid: string | null = null, returnFocusId?: string) => {
+    setIsNotificationsOpen(false);
+    setProfileUserId(null);
+    setOverlayReturnFocusId(returnFocusId);
+    setMessagesState({ open: true, otherUid });
+  }, []);
+  const closeMessages = useCallback(() => setMessagesState({ open: false, otherUid: null }), []);
 
   const isSettingsOpen = isSettingsRoute(activeRoute);
   const settingsSection: SettingsSection = getSettingsSectionFromRoute(activeRoute);
@@ -870,6 +896,7 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
   const settingsMounted = useHasOpened(isSettingsOpen);
   const historyWindowMounted = useHasOpened(isHistoryWindowOpen);
   const activityWindowMounted = useHasOpened(isActivityWindowOpen);
+  const messagesWindowMounted = useHasOpened(messagesState.open);
   usePrefetchWhenIdle(IDLE_PREFETCH);
 
   return (
@@ -920,6 +947,9 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
         onOpenAbout={() => setIsAboutOpen(true)}
         onOpenAdmin={() => setIsAdminOpen(true)}
         onOpenDiscoverPeople={() => setIsDiscoverPeopleOpen(true)}
+        onOpenMessages={messagingUid ? () => openMessages(null, 'nav-messages-btn') : undefined}
+        messagesUnread={messagesUnreadCount}
+        messagesOpen={messagesState.open}
         onSelectSpot={(pin) => {
           handleSelectPin(pin);
           setMapCenter({ lat: pin.latitude, lng: pin.longitude });
@@ -1240,6 +1270,7 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
             }
             onAvatarUpdated={handleUserAvatarUpdated}
             onAccountDeleted={() => handleAccountDeletedCleanRedirect(profileUserId)}
+            onMessage={messagingUid ? (otherUid) => openMessages(otherUid) : undefined}
           />
         </LazyOverlay>
       )}
@@ -1384,6 +1415,24 @@ function HeyroqMainApp({ activeRoute }: { activeRoute: AppRoute }) {
           onClose={closeOverlayWindow}
           onOpenSettings={() => openSettingsWindow('notifications')}
           openDestination={openEngagementDestination}
+          returnFocusElementId={overlayReturnFocusId}
+          fallbackFocus={focusMain}
+        />
+        </LazyOverlay>
+      )}
+
+      {/* 13. Direct Messages Window (build flag VITE_MESSAGING_ENABLED) */}
+      {messagingUid && messagesWindowMounted && (
+        <LazyOverlay label="Messages" onDismiss={closeMessages}>
+        <MessagesWindow
+          isOpen={messagesState.open}
+          uid={messagingUid}
+          initialOtherUid={messagesState.otherUid}
+          onClose={closeMessages}
+          onOpenProfile={(otherUid) => {
+            closeMessages();
+            setProfileUserId(otherUid);
+          }}
           returnFocusElementId={overlayReturnFocusId}
           fallbackFocus={focusMain}
         />

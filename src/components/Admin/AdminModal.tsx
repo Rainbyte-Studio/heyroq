@@ -8,6 +8,7 @@ import {
   fetchPinById,
 } from '../../services/pinService';
 import { CloseButton } from '../Common/CloseButton';
+import { reviewMessageReport, type MessageReview } from '../../services/messagingService';
 import {
   ShieldAlert,
   X,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   AlertTriangle,
   Info,
+  MessageSquare,
 } from 'lucide-react';
 
 interface AdminModalProps {
@@ -32,6 +34,19 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, onSelectPin }) 
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
   const [confirmDeleteReportId, setConfirmDeleteReportId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [reviews, setReviews] = useState<Record<string, MessageReview | 'loading' | 'failed'>>({});
+
+  // Each review is recorded server-side (messagingAudit), so it only runs on an explicit click.
+  const handleReviewMessage = async (reportId: string) => {
+    setReviews((current) => ({ ...current, [reportId]: 'loading' }));
+    try {
+      const review = await reviewMessageReport(reportId);
+      setReviews((current) => ({ ...current, [reportId]: review }));
+    } catch (err) {
+      console.error('Error reviewing message report:', (err as { code?: string })?.code);
+      setReviews((current) => ({ ...current, [reportId]: 'failed' }));
+    }
+  };
 
   const loadReports = async () => {
     setLoading(true);
@@ -286,6 +301,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, onSelectPin }) 
 
                       {/* Actions */}
                       <div className="flex items-center flex-wrap gap-1.5 shrink-0 mt-2 sm:mt-0">
+                        {report.targetType === 'message' && (
+                          <button
+                            type="button"
+                            onClick={() => handleReviewMessage(report.id)}
+                            disabled={reviews[report.id] === 'loading'}
+                            className="liquid-glass-pill px-3 py-1.5 min-h-[38px] text-slate-700 dark:text-white/75 hover:text-slate-950 dark:hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap heyroq-focus-ring"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Review messages</span>
+                          </button>
+                        )}
                         {report.targetType === 'pin' && report.targetId && (
                           <button
                             type="button"
@@ -322,6 +348,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, onSelectPin }) 
                               </div>
                             ) : (
                               <>
+                                {report.targetType !== 'message' && (
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -331,6 +358,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, onSelectPin }) 
                                   <Trash2 className="w-3.5 h-3.5" />
                                   <span>Remove</span>
                                 </button>
+                                )}
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -354,6 +382,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, onSelectPin }) 
                         )}
                       </div>
                     </div>
+                    {report.targetType === 'message' && reviews[report.id] && (
+                      <MessageReviewPanel review={reviews[report.id]} reportedUid={report.targetUserId} />
+                    )}
                   </div>
                 );
               })}
@@ -364,3 +395,47 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, onSelectPin }) 
     </div>
   );
 };
+
+function MessageReviewPanel({
+  review,
+  reportedUid,
+}: {
+  review: MessageReview | 'loading' | 'failed';
+  reportedUid?: string;
+}) {
+  if (review === 'loading') {
+    return <p role="status" className="mt-3 text-xs text-slate-500 dark:text-white/55">Loading messages…</p>;
+  }
+  if (review === 'failed') {
+    return <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">Messages could not load. Moderator access is required.</p>;
+  }
+  if (!review.available) {
+    return <p className="mt-3 text-xs text-slate-500 dark:text-white/55">This message is no longer available. The conversation may have been deleted.</p>;
+  }
+  return (
+    <section aria-label="Reported message and context" className="mt-3 rounded-xl border border-slate-900/8 dark:border-white/10 p-3 space-y-1.5">
+      <p className="text-[11px] text-slate-500 dark:text-white/50">
+        The reported message and up to 10 earlier messages. This view is logged.
+      </p>
+      <ol className="space-y-1.5">
+        {review.messages.map((message) => (
+          <li
+            key={message.id}
+            className={`rounded-lg px-2.5 py-1.5 text-xs break-words whitespace-pre-wrap ${
+              message.reported
+                ? 'bg-red-500/10 border border-red-500/30 text-slate-900 dark:text-white'
+                : 'bg-slate-900/[0.03] dark:bg-white/[0.05] text-slate-700 dark:text-white/80'
+            }`}
+          >
+            <span className="block text-[10px] font-semibold text-slate-500 dark:text-white/50">
+              {message.senderId === reportedUid ? 'Reported user' : 'Reporter'} ·{' '}
+              {new Date(message.createdAt).toLocaleString()}
+              {message.reported ? ' · Reported' : ''}
+            </span>
+            {message.text}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

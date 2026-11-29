@@ -14,10 +14,14 @@ import { executeDeleteUserAccount } from '../../src/services/accountSecurityServ
 import { createPin, deletePin, fetchPinById, newPinPublishAttempt, subscribeToViewportPins } from '../../src/services/pinService';
 import { computeGeohash } from '../../src/utils/geo';
 import { uploadProfileImage } from '../../src/services/storageService';
+import { sendDirectMessage } from '../../src/services/messagingService';
 
 Object.assign(window, {
   heyroqTest: {
     signOut: () => signOut(auth),
+    async sendMessage(otherUid: string, text: string) {
+      return sendDirectMessage(otherUid, 'fixture-' + crypto.randomUUID(), text);
+    },
     async currentUserId() {
       await auth.authStateReady();
       return auth.currentUser?.uid;

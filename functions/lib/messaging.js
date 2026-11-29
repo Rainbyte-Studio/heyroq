@@ -10,6 +10,7 @@ exports.normalizeReportReason = normalizeReportReason;
 exports.isAdminToken = isAdminToken;
 exports.previewOf = previewOf;
 exports.nextRate = nextRate;
+exports.sendingOpen = sendingOpen;
 exports.buildMessaging = buildMessaging;
 const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
@@ -90,6 +91,16 @@ function nextRate(current, nowMs) {
         return null;
     return { minuteWindow, minuteCount: minuteCount + 1, dayWindow, dayCount: dayCount + 1 };
 }
+/**
+ * The kill switch: open for everyone when enabled is true. For a staged
+ * release, testerUids opens sending only when both people are listed.
+ */
+function sendingOpen(settings, uid, otherUid) {
+    if (settings.get('enabled') === true)
+        return true;
+    const testers = settings.get('testerUids');
+    return Array.isArray(testers) && testers.includes(uid) && testers.includes(otherUid);
+}
 function allowedAccount(user, lock) {
     return user.exists && !lock.exists && user.get('deletionStatus') !== 'deleting';
 }
@@ -127,7 +138,7 @@ function buildMessaging(db, region) {
         const messageRef = conversationRef.collection('messages').doc(messageId);
         return db.runTransaction(async (tx) => {
             const [settings, me, myLock, other, otherLock, iFollow, theyFollow, iBlocked, theyBlocked, existing, current, rateDoc, myState, theirState, myInbox, theirInbox,] = await tx.getAll(control, user(uid), lock(uid), user(otherUid), lock(otherUid), following(uid, otherUid), following(otherUid, uid), block(uid, otherUid), block(otherUid, uid), messageRef, conversationRef, rate(uid), state(uid, conversationId), state(otherUid, conversationId), inbox(uid), inbox(otherUid));
-            if (settings.get('enabled') !== true)
+            if (!sendingOpen(settings, uid, otherUid))
                 fail('disabled');
             if (!allowedAccount(me, myLock) || !allowedAccount(other, otherLock))
                 fail('unavailable');

@@ -93,8 +93,12 @@ export interface Report {
   id: string;
   reporterId: string;
   reporterEmail?: string;
-  targetType: 'pin' | 'comment' | 'user';
+  /** 'message' reports are created server-side by messagingV1 and hold ids only. */
+  targetType: 'pin' | 'comment' | 'user' | 'message';
   targetId: string;
+  /** Message reports: the sender of the reported message and its conversation. */
+  targetUserId?: string;
+  conversationId?: string;
   pinId?: string;
   reason: string;
   details?: string;
