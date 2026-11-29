@@ -6,7 +6,7 @@ import { deleteObject, getMetadata, ref, uploadBytes } from 'firebase/storage';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { backfill } from '../scripts/backfill-pin-public-access.mjs';
-import { collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, where, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, orderBy, query, where, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 import { makePinImageTransitionRules, makePinImageTransitionStorageRules } from '../scripts/pin-image-transition-rules.mjs';
 
@@ -838,5 +838,15 @@ describe('Direct messaging (Phase 1) read-only client access', () => {
     await assertFails(getDoc(doc(alice(), 'conversations', cid, 'messages', 'm1')));
     await assertFails(getDoc(doc(alice(), 'users/alice/messagingState/inbox')));
     await assertSucceeds(getDoc(doc(bob(), 'conversations', cid)));
+  });
+  it('keeps message reports, the moderation audit and block lookups server-side', async () => {
+    await seedMessaging();
+    // Message reports are created only by the messagingV1 callable.
+    await assertFails(setDoc(doc(alice(), 'reports', 'forged-message-report'), {
+      reporterId: 'alice', targetType: 'message', targetId: 'm1', reason: 'spam', createdAt: new Date().toISOString(),
+    }));
+    await assertFails(getDoc(doc(alice(), 'messagingAudit', 'entry')));
+    await assertFails(setDoc(doc(alice(), 'messagingAudit', 'entry'), { action: 'reviewReport' }));
+    await assertFails(getDocs(query(collectionGroup(alice(), 'blocks'), where('blockedUid', '==', 'carol'))));
   });
 });

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   MESSAGE_MAX_LENGTH, PREVIEW_MAX_LENGTH, RATE_PER_MINUTE, RATE_PER_DAY,
   conversationIdFor, messageIdFor, normalizeMessageText, previewOf, nextRate, validUid,
+  REPORT_REASON_MAX_LENGTH, reportIdFor, normalizeReportReason, isAdminToken,
 } = require('../lib/messaging.js');
 
 test('conversation ids are deterministic and order-independent', () => {
@@ -64,4 +65,30 @@ test('uids are validated', () => {
   assert.ok(!validUid('a/b'));
   assert.ok(!validUid('x'.repeat(129)));
   assert.ok(!validUid(7));
+});
+
+test('message report ids are deterministic per reporter and message', () => {
+  const id = reportIdFor('alice', 'dm_x', 'm1');
+  assert.match(id, /^msg_[a-f0-9]{64}$/);
+  assert.equal(id, reportIdFor('alice', 'dm_x', 'm1'));
+  assert.notEqual(id, reportIdFor('bob', 'dm_x', 'm1'));
+  assert.notEqual(id, reportIdFor('alice', 'dm_x', 'm2'));
+});
+
+test('report reasons are single-line and bounded', () => {
+  assert.equal(normalizeReportReason('  spam\n\tand  abuse '), 'spam and abuse');
+  assert.equal(normalizeReportReason('a\u0000b'), 'a b');
+  assert.equal(normalizeReportReason('x'.repeat(REPORT_REASON_MAX_LENGTH)), 'x'.repeat(REPORT_REASON_MAX_LENGTH));
+  assert.equal(normalizeReportReason('x'.repeat(REPORT_REASON_MAX_LENGTH + 1)), null);
+  assert.equal(normalizeReportReason('   '), null);
+  assert.equal(normalizeReportReason(null), null);
+});
+
+test('moderator access requires an admin custom claim', () => {
+  assert.equal(isAdminToken({ admin: true }), true);
+  assert.equal(isAdminToken({ role: 'admin' }), true);
+  assert.equal(isAdminToken({ admin: 'true' }), false);
+  assert.equal(isAdminToken({ role: 'moderator' }), false);
+  assert.equal(isAdminToken({}), false);
+  assert.equal(isAdminToken(undefined), false);
 });
