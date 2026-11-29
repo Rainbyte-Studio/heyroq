@@ -41,7 +41,7 @@ const createProfile = (client, data) => writeBatch(client)
 const pin = (overrides = {}) => ({
   userId: 'alice', title: 'A real place', latitude: 37.98, longitude: 23.73,
   visibility: 'public', status: 'published', publicAccess: true,
-  category: 'Other', createdAt: '2026-01-01T00:00:00.000Z',
+  category: 'Other', createdAt: new Date().toISOString(),
   likeCount: 0, commentCount: 0, ...overrides,
 });
 const alice = () => env.authenticatedContext('alice').firestore();
@@ -397,7 +397,7 @@ describe('Canonical comment identity', () => {
     await assertSucceeds(setDoc(doc(alice(), 'pins/spot1'), pin()));
     await assertFails(setDoc(doc(alice(), 'pins/spot1/comments/forged'), {
       userId: 'alice', userName: 'Someone Else', userAvatar: '',
-      text: 'Test', createdAt: '2026-01-01T00:00:00.000Z',
+      text: 'Test', createdAt: serverTimestamp(),
     }));
   });
   it('accepts the authenticated profile display name', async () => {
@@ -405,7 +405,7 @@ describe('Canonical comment identity', () => {
     await assertSucceeds(setDoc(doc(alice(), 'pins/spot1'), pin()));
     await assertSucceeds(setDoc(doc(alice(), 'pins/spot1/comments/real'), {
       userId: 'alice', userName: 'Alice', userAvatar: '',
-      text: 'Test', createdAt: '2026-01-01T00:00:00.000Z',
+      text: 'Test', createdAt: serverTimestamp(),
     }));
   });
 });
@@ -682,4 +682,75 @@ it('transitional rules accept published legacy filenames and keep managed public
     });
     await restored.cleanup();
   }
+});
+
+describe('Profile field allowlist and deletion', () => {
+  const adminDb = () => env.authenticatedContext('staff', { admin: true }).firestore();
+
+  it('allows the fields the app edits', async () => {
+    await assertSucceeds(createProfile(alice(), profile({
+      id: 'alice', displayNameLower: 'alice', photoURL: '', avatarUrl: '', bio: 'Hi',
+      updatedAt: new Date().toISOString(),
+    })));
+    await assertSucceeds(updateDoc(doc(alice(), 'users/alice'), {
+      displayName: 'Αλίκη', displayNameLower: 'αλίκη', bio: 'Exploring',
+      updatedAt: new Date().toISOString(),
+    }));
+    await assertSucceeds(updateDoc(doc(alice(), 'users/alice'), {
+      photoURL: 'https://example.test/a.png', avatarUrl: 'https://example.test/a.png',
+    }));
+  });
+  it('rejects unknown or server-owned profile fields', async () => {
+    await assertFails(createProfile(alice(), profile({ verified: true })));
+    await assertFails(createProfile(alice(), profile({ id: 'bob' })));
+    await assertSucceeds(createProfile(alice(), profile()));
+    for (const change of [{ verified: true }, { countriesCount: 195 }, { citiesCount: 999 },
+      { level: 99 }, { avatarUrl: 'x'.repeat(2049) }, { displayNameLower: 'x'.repeat(101) }]) {
+      await assertFails(updateDoc(doc(alice(), 'users/alice'), change));
+    }
+  });
+  it('keeps legacy profiles with other value shapes editable', async () => {
+    await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), 'users/alice'),
+      profile({ updatedAt: new Date('2025-01-01'), countriesCount: 3 })));
+    await assertSucceeds(updateDoc(doc(alice(), 'users/alice'), { bio: 'Still editable' }));
+  });
+  it('blocks direct client deletion of a profile but allows admin', async () => {
+    await assertSucceeds(createProfile(alice(), profile()));
+    await assertFails(deleteDoc(doc(alice(), 'users/alice')));
+    await assertFails(deleteDoc(doc(bob(), 'users/alice')));
+    await assertSucceeds(deleteDoc(doc(adminDb(), 'users/alice')));
+  });
+});
+
+describe('Creation time must be current', () => {
+  const offset = ms => new Date(Date.now() + ms).toISOString();
+  const day = 24 * 60 * 60 * 1000;
+
+  it('accepts a current ISO string and a server timestamp for pins', async () => {
+    await seedAlice();
+    await assertSucceeds(setDoc(doc(alice(), 'pins/now'), pin({ createdAt: new Date().toISOString() })));
+    await assertSucceeds(setDoc(doc(alice(), 'pins/skewed'), pin({ createdAt: offset(30 * 60 * 1000) })));
+    await assertSucceeds(setDoc(doc(alice(), 'pins/server'), pin({ createdAt: serverTimestamp() })));
+  });
+  it('rejects future, stale or malformed pin creation times', async () => {
+    await seedAlice();
+    for (const createdAt of [offset(2 * day), offset(-2 * day), '2026-01-01T00:00:00.000Z',
+      '2999-12-31T23:59:59.999Z', 'tomorrow', '2026-13-01T00:00:00.000Z', new Date(Date.now() + 2 * day)]) {
+      await assertFails(setDoc(doc(alice(), 'pins/bad'), pin({ createdAt })));
+    }
+  });
+  it('keeps existing pins with old creation times editable', async () => {
+    await seedAlice();
+    await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), 'pins/old'),
+      pin({ createdAt: '2025-01-01T00:00:00.000Z' })));
+    await assertSucceeds(updateDoc(doc(alice(), 'pins/old'), { title: 'Renamed' }));
+  });
+  it('rejects backdated or future comments', async () => {
+    await seedAlice();
+    await assertSucceeds(setDoc(doc(alice(), 'pins/spot1'), pin()));
+    const comment = createdAt => ({ userId: 'alice', userName: 'Alice', userAvatar: '', text: 'Hi', createdAt });
+    await assertFails(setDoc(doc(alice(), 'pins/spot1/comments/future'), comment(offset(2 * day))));
+    await assertFails(setDoc(doc(alice(), 'pins/spot1/comments/old'), comment('2026-01-01T00:00:00.000Z')));
+    await assertSucceeds(setDoc(doc(alice(), 'pins/spot1/comments/now'), comment(serverTimestamp())));
+  });
 });

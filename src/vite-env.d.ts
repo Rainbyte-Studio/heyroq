@@ -16,3 +16,13 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Geography catalog split per country at build time (see geographyCatalogPlugin in vite.config.ts). */
+declare module 'virtual:geography-catalog' {
+  /** [id, countryCode, name, region, latitude, longitude] */
+  export type GeographyCity = [string, string, string, string, number, number];
+  export const version: string;
+  /** [countryCode, countryName] */
+  export const countries: Array<[string, string]>;
+  export function loadCities(countryCode: string): Promise<GeographyCity[]>;
+}

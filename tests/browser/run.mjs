@@ -102,6 +102,12 @@ try {
         headers: { 'access-control-allow-origin': origin },
       });
     }
+    // Firestore's WebChannel transport (Closure goog.net) may probe connectivity with this image
+    // when an emulator round-trip is slow. Block it, but do not count it as an app network origin.
+    if (url.origin === 'https://www.google.com' && url.pathname === '/images/cleardot.gif' &&
+        route.request().method() === 'GET') {
+      return route.abort('blockedbyclient');
+    }
     unexpected.add(url.origin + url.pathname);
     return route.abort('blockedbyclient');
     });
@@ -321,6 +327,7 @@ try {
   ), [37.98376, 23.72784]);
   assert.ok(await page.getByText('Geography rewards are paused.', { exact: false }).isVisible());
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
 
   const legacyPath = 'pins/' + uid + '/legacy.png';
   await bucket.file(legacyPath).save(Buffer.from(png), { resumable: false, contentType: 'image/png' });

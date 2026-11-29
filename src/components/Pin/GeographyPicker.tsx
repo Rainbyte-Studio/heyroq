@@ -1,12 +1,12 @@
-import { useId, useMemo, useState } from 'react';
-import catalog from '../../../functions/geographyCatalog.json';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { countries as catalogCountries, loadCities, type GeographyCity } from 'virtual:geography-catalog';
 
 export interface GeographySelection {
   countryCode: string;
   cityId: string;
 }
 
-const countries = [...catalog.countries].sort((a, b) => a[1].localeCompare(b[1]));
+const countries = [...catalogCountries].sort((a, b) => a[1].localeCompare(b[1]));
 const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 export default function GeographyPicker({ selection, onChange, onCenter, disabled }: {
@@ -17,8 +17,22 @@ export default function GeographyPicker({ selection, onChange, onCenter, disable
 }) {
   const fieldId = useId();
   const [query, setQuery] = useState('');
-  const countryCities = useMemo(() => catalog.cities.filter(city => city[1] === selection.countryCode)
-    .sort((a, b) => String(a[2]).localeCompare(String(b[2]))), [selection.countryCode]);
+  // Cities load per country on demand (a few KB) instead of the whole 1.9 MB catalog.
+  const [loaded, setLoaded] = useState<{ code: string; cities: GeographyCity[] } | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  useEffect(() => {
+    const code = selection.countryCode;
+    if (!code) return;
+    let active = true;
+    setLoadFailed(false);
+    loadCities(code)
+      .then(cities => { if (active) setLoaded({ code, cities }); })
+      .catch(() => { if (active) setLoadFailed(true); });
+    return () => { active = false; };
+  }, [selection.countryCode]);
+  const isLoadingCities = Boolean(selection.countryCode) && loaded?.code !== selection.countryCode && !loadFailed;
+  const countryCities = useMemo(() => (loaded && loaded.code === selection.countryCode ? loaded.cities : [])
+    .slice().sort((a, b) => String(a[2]).localeCompare(String(b[2]))), [loaded, selection.countryCode]);
   const selectedCity = countryCities.find(city => city[0] === selection.cityId);
   const filter = normalize(query.trim());
   const matches = countryCities.filter(city => normalize(String(city[2])).includes(filter));
@@ -48,14 +62,15 @@ export default function GeographyPicker({ selection, onChange, onCenter, disable
         <div>
           <label htmlFor={fieldId + '-city'}>City</label>
           <select id={fieldId + '-city'} className="liquid-glass-input block w-full p-2 rounded-xl" value={selection.cityId}
-            disabled={!selection.countryCode}
+            disabled={!selection.countryCode || isLoadingCities}
             onChange={event => onChange({ ...selection, cityId: event.target.value })}>
-            <option value="">{matches.length ? 'Choose a city' : 'No matching cities'}</option>
+            <option value="">{isLoadingCities ? 'Loading cities…' : matches.length ? 'Choose a city' : 'No matching cities'}</option>
             {options.map(([id, , name, region]) =>
               <option key={id} value={id}>{region ? name + ' · ' + region : name}</option>)}
           </select>
         </div>
       </div>
+      {loadFailed && <p role="alert">Cities could not load. Check your connection and choose the country again.</p>}
       {matches.length > 100 && <p>Filter by city name to see more matches.</p>}
       {selectedCity && (
         <button type="button" className="text-[var(--heyroq-accent-text)] underline"

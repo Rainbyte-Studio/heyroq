@@ -1,3 +1,4 @@
+import type { PinLocation } from '../../services/pinLocation';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Map,
@@ -13,6 +14,7 @@ import { CATEGORY_CONFIG } from './CategoryBadge';
 import { LikeIndicator } from '../Pin/LikeButton';
 import { useTheme } from '../../context/ThemeContext';
 import { CloseButton } from '../Common/CloseButton';
+import { MapLocationOverlay } from './MapLocationOverlay';
 import {
   MapPin,
   Crosshair,
@@ -36,8 +38,10 @@ interface HeyroqMapProps {
   onBoundsChange: (bounds: LatLngBounds) => void;
   isCreating: boolean;
   createLocation: LatLngPoint | null;
-  onSelectCreateLocation: (loc: LatLngPoint) => void;
-  onCancelCreateLocation?: () => void;
+  mapCandidate: { location: PinLocation; loading: boolean } | null;
+  onConfirmCreateLocation: () => void;
+  onSelectCreateLocation: (loc: LatLngPoint, placeId?: string) => void;
+  onCancelCreateLocation: () => void;
   center?: LatLngPoint;
   isDesktop?: boolean;
   onToggleDrawer?: () => void;
@@ -46,6 +50,7 @@ interface HeyroqMapProps {
   onDropPin?: () => void;
   showPinMarkers?: boolean;
   onTogglePinMarkers?: () => void;
+  mobileSheetOffsetPx?: number;
 }
 
 /**
@@ -55,14 +60,12 @@ interface HeyroqMapProps {
 const MapController: React.FC<{
   center?: LatLngPoint;
   onBoundsChange: (bounds: LatLngBounds) => void;
-  isCreating: boolean;
-  onSelectCreateLocation: (loc: LatLngPoint) => void;
+  onSelectCreateLocation: (loc: LatLngPoint, placeId?: string) => void;
   onMapInstance?: (map: google.maps.Map | null) => void;
   mapStyle: 'standard' | 'satellite';
 }> = ({
   center,
   onBoundsChange,
-  isCreating,
   onSelectCreateLocation,
   onMapInstance,
   mapStyle,
@@ -225,20 +228,17 @@ const MapController: React.FC<{
       }, 300);
     });
 
-    const clickListener = map.addListener('click', (e: google.maps.MapMouseEvent) => {
-      if (isCreating && e.latLng) {
-        onSelectCreateLocation({
-          lat: e.latLng.lat(),
-          lng: e.latLng.lng(),
-        });
-      }
+    const clickListener = map.addListener('click', (event: google.maps.IconMouseEvent) => {
+      if (!event.latLng || (event.domEvent instanceof MouseEvent && event.domEvent.button !== 0)) return;
+      if (event.placeId) event.stop();
+      onSelectCreateLocation(event.latLng.toJSON(), event.placeId);
     });
 
     return () => {
       google.maps.event.removeListener(listener);
       google.maps.event.removeListener(clickListener);
     };
-  }, [map, onBoundsChange, isCreating, onSelectCreateLocation]);
+  }, [map, onBoundsChange, onSelectCreateLocation]);
 
   return null;
 };
@@ -259,6 +259,8 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
   onBoundsChange,
   isCreating,
   createLocation,
+  mapCandidate,
+  onConfirmCreateLocation,
   onSelectCreateLocation,
   onCancelCreateLocation,
   center = { lat: 37.7749, lng: -122.4194 },
@@ -269,6 +271,7 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
   onDropPin,
   showPinMarkers = true,
   onTogglePinMarkers,
+  mobileSheetOffsetPx = 0,
 }) => {
   const { resolvedTheme } = useTheme();
   const effectivePins = showPinMarkers ? pins : [];
@@ -279,6 +282,7 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [mapInstance, setMapInstance] = useState<google.maps.Map | null>(null);
   const layersRef = useRef<HTMLDivElement>(null);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
 
   // Close layers popover on outside click or Escape key
   useEffect(() => {
@@ -367,13 +371,6 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
   }, [locationNotice]);
 
   const handleMarkerClick = (pin: Pin) => {
-    if (isCreating) {
-      onSelectCreateLocation({
-        lat: pin.latitude,
-        lng: pin.longitude,
-      });
-      return;
-    }
     if (!isDesktop && onOpenDetails) {
       onOpenDetails(pin);
     } else {
@@ -388,7 +385,6 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
   const dragStart = useRef({ x: 0, y: 0 });
 
   const handleFallbackMouseDown = (e: React.MouseEvent) => {
-    if (isCreating) return;
     setIsDragging(true);
     dragStart.current = { x: e.clientX - fallbackPan.x, y: e.clientY - fallbackPan.y };
   };
@@ -410,19 +406,6 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
     setFallbackZoom((z) => Math.min(Math.max(Number((z + zoomDelta).toFixed(2)), 0.7), 3));
   };
 
-  const handleFallbackClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isCreating) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left - fallbackPan.x;
-    const y = e.clientY - rect.top - fallbackPan.y;
-    const lat = 90 - (y / (rect.height * fallbackZoom)) * 180;
-    const lng = (x / (rect.width * fallbackZoom)) * 360 - 180;
-    onSelectCreateLocation({
-      lat: Math.max(-85, Math.min(85, lat)),
-      lng: Math.max(-180, Math.min(180, lng)),
-    });
-  };
-
   const latLngToPercent = (lat: number, lng: number) => {
     const x = ((lng + 180) / 360) * 100;
     const y = ((90 - lat) / 180) * 100;
@@ -432,13 +415,26 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
   // Deliberate Heyroq Lower-Right Liquid Glass Control Hierarchy:
   // UTILITY CONTROLS: [ My Location ] [ Map Layers ]
   // ACTIONS:          [ Hide / Show ] [ Spots (if drawer closed) ] [ Mobile Add Pin (+) ]
+  const hasMobileSelectionSheet = !isDesktop && Boolean(mapCandidate);
+  const useDynamicMobileSheetOffset =
+    !isDesktop && !hasMobileSelectionSheet && mobileSheetOffsetPx > 0;
+
   const renderHeyroqControls = () => (
     <div
       id="heyroq-bottom-right-controls"
-      className={`absolute right-3.5 sm:right-5 z-20 flex flex-col items-end gap-2 pointer-events-auto select-none transition-all duration-200 ${
-        isDrawerOpen
-          ? 'bottom-6 sm:bottom-7'
-          : 'bottom-[calc(1.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-8'
+      style={
+        useDynamicMobileSheetOffset
+          ? { bottom: `calc(${mobileSheetOffsetPx}px + env(safe-area-inset-bottom, 0px))` }
+          : undefined
+      }
+      className={`absolute right-3.5 sm:right-5 z-20 flex flex-col items-end gap-2 pointer-events-auto select-none transition-[bottom,opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
+        useDynamicMobileSheetOffset
+          ? ''
+          : hasMobileSelectionSheet
+            ? 'bottom-[calc(11.25rem+env(safe-area-inset-bottom,0px))]'
+            : isDrawerOpen
+              ? 'bottom-6 sm:bottom-7'
+              : 'bottom-[calc(1.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-8'
       }`}
     >
       {/* Location Feedback Notice */}
@@ -666,6 +662,7 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
             }}
             className="heyroq-btn-primary flex md:hidden w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl items-center justify-center active:scale-95 transition-transform cursor-pointer shrink-0 heyroq-focus-ring"
             title="Drop Pin"
+            data-drop-pin-trigger
             aria-label="Drop a Pin"
           >
             <Plus className="w-5 h-5 stroke-[2.5]" />
@@ -675,43 +672,38 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
     </div>
   );
 
-  const renderCreateModeBanner = () => {
-    if (!isCreating) return null;
-    return (
-      <div
-        id="map-pick-instruction-banner"
-        className="liquid-glass-floating absolute bottom-20 left-4 right-4 sm:right-auto sm:left-6 z-30 text-[var(--heyroq-text-primary)] px-4 py-2.5 rounded-xl ring-2 ring-[var(--brand-primary)]/40 flex items-center justify-between sm:justify-start gap-3 animate-in fade-in"
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <MapPin className="w-4 h-4 text-[var(--brand-primary)] shrink-0" />
-          <span className="font-semibold text-xs truncate">
-            Click map to select location
-          </span>
-        </div>
-        {onCancelCreateLocation && (
-          <button
-            id="cancel-map-pick-btn"
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onCancelCreateLocation();
-            }}
-            className="px-3 py-1 bg-slate-900/[0.06] dark:bg-white/10 hover:bg-slate-900/[0.12] dark:hover:bg-white/20 text-[var(--heyroq-text-primary)] rounded-lg text-xs font-semibold transition cursor-pointer border border-[var(--heyroq-border-subtle)] shrink-0"
-          >
-            Cancel
-          </button>
-        )}
-      </div>
-    );
-  };
+  const renderCreateModeBanner = () => (
+    <MapLocationOverlay
+      isDesktop={isDesktop}
+      isCreating={isCreating}
+      mapCandidate={mapCandidate}
+      mapsStatus={mapsStatus}
+      mapInstance={mapInstance}
+      containerRef={mapContainerRef}
+      onConfirmCreateLocation={onConfirmCreateLocation}
+      onSelectCreateLocation={onSelectCreateLocation}
+      onCancelCreateLocation={onCancelCreateLocation}
+    />
+  );
 
   if (mapsStatus === APILoadingStatus.NOT_LOADED || mapsStatus === APILoadingStatus.LOADING) {
-    return <p role="status" className="absolute inset-0 grid place-items-center">Loading Google Maps…</p>;
+    return (
+      <div ref={mapContainerRef} className="absolute inset-0 w-full h-full">
+        <p role="status" className="absolute inset-0 grid place-items-center text-sm text-[var(--heyroq-text-secondary)]">
+          Loading Google Maps…
+        </p>
+        {renderCreateModeBanner()}
+      </div>
+    );
   }
 
   if (mapsStatus === APILoadingStatus.LOADED) {
     return (
-      <div id="heyroq-google-map-container" className="absolute inset-0 w-full h-full">
+      <div
+        ref={mapContainerRef}
+        id="heyroq-google-map-container"
+        className="absolute inset-0 w-full h-full"
+      >
         {/*
           Google Maps ColorScheme synchronization:
           `DEMO_MAP_ID` supports runtime Light/Dark switching via `colorScheme` (`ColorScheme.LIGHT` / `ColorScheme.DARK`).
@@ -755,7 +747,6 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
           <MapController
             center={center}
             onBoundsChange={onBoundsChange}
-            isCreating={isCreating}
             onSelectCreateLocation={onSelectCreateLocation}
             onMapInstance={setMapInstance}
             mapStyle={mapStyle}
@@ -767,18 +758,29 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
             onPinClick={handleMarkerClick}
           />
 
-          {isCreating && createLocation && (
+          {createLocation && (
             <AdvancedMarker
               position={{ lat: createLocation.lat, lng: createLocation.lng }}
               title="New Pin Location"
             >
-              <div className="flex flex-col items-center transition-transform duration-200 ease-out">
-                <div className="bg-[var(--brand-cta-bg)] text-white p-2 rounded-full shadow-lg border-2 border-[#FAF9F6]">
-                  <MapPin className="w-6 h-6" strokeWidth={1.75} />
+              <div className="pointer-events-none flex flex-col items-center transition-transform duration-200 ease-out">
+                <div className="relative flex items-center justify-center">
+                  <span
+                    aria-hidden="true"
+                    className="absolute -inset-1.5 rounded-full bg-[var(--brand-primary)]/25"
+                  />
+                  <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[var(--brand-cta-bg)] text-white shadow-[0_6px_18px_rgba(185,83,24,0.45)] ring-2 ring-[#FAF9F6]">
+                    <MapPin className="w-5 h-5" strokeWidth={2} />
+                  </div>
                 </div>
-                <span className="liquid-glass-floating text-[var(--heyroq-text-primary)] text-[11px] font-semibold px-2.5 py-0.5 rounded-full mt-1">
-                  Drop Pin Here
-                </span>
+                <span
+                  aria-hidden="true"
+                  className="-mt-0.5 h-2 w-2 rotate-45 bg-[var(--brand-cta-bg)] shadow-sm"
+                />
+                <span
+                  aria-hidden="true"
+                  className="mt-0.5 h-1.5 w-3.5 rounded-full bg-black/25 blur-[1px]"
+                />
               </div>
             </AdvancedMarker>
           )}
@@ -793,13 +795,13 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
   // Keep the interactive fallback available when Google Maps cannot load.
   return (
     <div
+      ref={mapContainerRef}
       id="heyroq-fallback-map"
       className="absolute inset-0 w-full h-full bg-[var(--heyroq-bg-canvas)] overflow-hidden select-none cursor-grab active:cursor-grabbing"
       onMouseDown={handleFallbackMouseDown}
       onMouseMove={handleFallbackMouseMove}
       onMouseUp={handleFallbackMouseUp}
       onWheel={handleFallbackWheel}
-      onClick={handleFallbackClick}
     >
       <div className="liquid-glass-floating absolute top-4 left-4 right-4 z-20 mx-auto max-w-2xl text-[var(--heyroq-text-primary)] px-5 py-3.5 rounded-2xl flex items-start gap-3">
         <Info className="w-5 h-5 text-[var(--brand-primary)] shrink-0 mt-0.5" />
@@ -865,7 +867,7 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
           );
         })}
 
-        {isCreating && createLocation && (
+        {createLocation && (
           <div
             style={{
               left: `${latLngToPercent(createLocation.lat, createLocation.lng).x}%`,
@@ -885,7 +887,16 @@ const HeyroqMapContent: React.FC<HeyroqMapProps> = ({
 
       {renderHeyroqControls()}
 
-      <div className="absolute bottom-6 left-6 z-20 flex flex-col gap-2">
+      <div
+        style={
+          useDynamicMobileSheetOffset
+            ? { bottom: `calc(${mobileSheetOffsetPx}px + env(safe-area-inset-bottom, 0px))` }
+            : undefined
+        }
+        className={`absolute left-6 z-20 flex flex-col gap-2 transition-[bottom] duration-200 ease-out motion-reduce:transition-none ${
+          useDynamicMobileSheetOffset ? '' : 'bottom-6'
+        }`}
+      >
         <button
           type="button"
           onClick={(e) => {
