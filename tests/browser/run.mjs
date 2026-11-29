@@ -102,6 +102,12 @@ try {
         headers: { 'access-control-allow-origin': origin },
       });
     }
+    // Firestore's WebChannel transport (Closure goog.net) may probe connectivity with this image
+    // when an emulator round-trip is slow. Block it, but do not count it as an app network origin.
+    if (url.origin === 'https://www.google.com' && url.pathname === '/images/cleardot.gif' &&
+        route.request().method() === 'GET') {
+      return route.abort('blockedbyclient');
+    }
     unexpected.add(url.origin + url.pathname);
     return route.abort('blockedbyclient');
     });
