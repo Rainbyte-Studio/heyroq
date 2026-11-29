@@ -156,7 +156,7 @@ export const MessagesWindow: React.FC<MessagesWindowProps> = ({
       ariaLabelledBy="messages-window-title"
       size="full"
       zIndexClass="z-[55]"
-      initialFocusRef={selection ? undefined : closeButtonRef}
+      initialFocusRef={closeButtonRef}
       returnFocusElementId={returnFocusElementId}
       fallbackFocus={fallbackFocus}
     >
@@ -392,9 +392,16 @@ function Conversation({
   useEffect(() => subscribeToMutualFollow(uid, otherUid, setMutual), [uid, otherUid]);
   useEffect(() => subscribeToBlock(uid, otherUid, setBlocked), [uid, otherUid]);
 
+  // Focus the composer once it is usable (it stays disabled until the follow check loads).
+  const focusedComposer = useRef(false);
   useEffect(() => {
-    window.setTimeout(() => composerRef.current?.focus({ preventScroll: true }), 40);
-  }, [conversationId]);
+    if (focusedComposer.current || mutual !== true || blocked) return;
+    const timer = window.setTimeout(() => {
+      focusedComposer.current = true;
+      composerRef.current?.focus({ preventScroll: true });
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [mutual, blocked]);
 
   // Mark read while the conversation is open and visible.
   const unread = summary?.unread ?? 0;
