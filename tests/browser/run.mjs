@@ -467,6 +467,10 @@ try {
   await clearSearch.waitFor({ state: 'hidden' });
   assert.equal((await closeSearch.innerText()).trim(), '');
   await closeSearch.locator('svg.lucide-x').waitFor();
+  // Canonical CloseButton: 36px circle, same as Messages and Notifications.
+  assert.equal(await closeSearch.getAttribute('id'), 'close-mobile-search-btn');
+  const closeSize = await closeSearch.boundingBox();
+  assert.ok(closeSize && Math.round(closeSize.width) === 36 && Math.round(closeSize.height) === 36);
   const inputBounds = await searchBox.boundingBox();
   const closeBounds = await closeSearch.boundingBox();
   assert.ok(inputBounds && closeBounds && inputBounds.x + inputBounds.width < closeBounds.x);
