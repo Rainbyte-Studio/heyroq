@@ -949,14 +949,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               )}
             </div>
-            <button
-              type="button"
+            {/* Same canonical close control as Messages, Notifications and the other windows. */}
+            <CloseButton
+              id="close-mobile-search-btn"
+              ariaLabel="Close search"
               onClick={closeMobileSearch}
-              className="liquid-glass-pill inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--heyroq-text-primary)] cursor-pointer heyroq-focus-ring"
-              aria-label="Close search"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
+              stopPropagation={false}
+              className="shrink-0"
+            />
           </div>
 
           {/* Mobile Global Search Dropdown */}
