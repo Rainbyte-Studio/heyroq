@@ -2,6 +2,23 @@
 
 Heyroq is in private beta. New accounts join a waitlist; an administrator approves them before they can create a profile (and claim a username), post pins, like, comment, follow or message.
 
+## Status (2026-12-03)
+
+| Item | Evidence |
+|---|---|
+| PR #73 (`3db5cbd`): waitlist, sign-up modes, Moderation Dashboard → Private beta access, Privacy Policy, browser tests | Merged 2026-12-03; CI green |
+| PR #74 (`fc82427`): lockfile-only fix for high/critical dependency advisories | Merged 2026-12-03; CI green |
+| Deployed (rules, functions, web app) | REPORTED by owner 2026-12-03 |
+| Live sign-up form | Observed 2026-12-03: "Private beta: new accounts join the waitlist…" |
+| Server-side enforcement in production | Not independently verified (check the deployed rules in Firebase Console or with a test sign-up) |
+
+Related surface: the Heyroq page on rainbyte.studio links "Join the waitlist" to https://heyroq.com and explains the private beta (rainbyte-studio PRs #6 and #8). Beta sign-ups are product users, not Rainbyte CRM leads.
+
+Open items:
+- Approved users are not emailed automatically.
+- A never-approved user cannot delete their sign-in account in-app (they can leave the waitlist; deletion by request).
+- Functions: 10 moderate advisories remain (the uuid fix needs a breaking firebase-admin 14 upgrade).
+
 ## How it works
 
 | Piece | Location |
