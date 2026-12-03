@@ -135,6 +135,15 @@ export const PrivacyPolicyPage: React.FC = () => {
             profile documents. Your email address remains in Firebase Authentication for login,
             account recovery, and security verification.
           </p>
+          <p className={`${TYPOGRAPHY_TOKENS.body} text-[var(--heyroq-text-secondary)]`}>
+            <strong className="text-[var(--heyroq-text-primary)]">Private Beta Waitlist:</strong>{' '}
+            While Heyroq is in private beta, a new account first requests access. The request is
+            stored in a private <code className="font-mono text-xs">waitlist/&#123;userId&#125;</code>{' '}
+            record with your email address, display name, the username you would like, the status
+            of the request and its dates. It is readable only by you and Heyroq administrators, is
+            used solely to review access and contact you about it, and is never shown publicly. Your
+            public profile and username are created only after your request is approved.
+          </p>
         </section>
 
         {/* 3. Public Profiles & User-Generated Content */}
@@ -405,6 +414,13 @@ export const PrivacyPolicyPage: React.FC = () => {
               comments, follow links, pins, profile photos, public profile subcollections, and the
               Firebase Authentication account record.
               Pin photo cleanup follows the same reference checks as individual pin deletion.
+            </li>
+            <li>
+              <strong className="text-[var(--heyroq-text-primary)]">Waitlist Requests:</strong>{' '}
+              While your request is pending you can choose <strong>Leave the waitlist</strong>,
+              which deletes your request record. Deleting your account also deletes it. To have the
+              sign-in account of a request that was never approved removed as well, write to{' '}
+              help@rainbyte.studio.
             </li>
             {messagingEnabled && (
               <li>
