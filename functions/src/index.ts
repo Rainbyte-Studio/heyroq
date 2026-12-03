@@ -1463,6 +1463,8 @@ export const deleteUserAccount = onCall(
         startedAt: FieldValue.serverTimestamp(),
         ...initializeDeletionJob(Date.now()),
       }, { merge: true });
+      // Private beta waitlist entry (holds the email); remove it with the account.
+      tx.delete(db.collection('waitlist').doc(userId));
       return 'deleting';
     });
     return { success: status === 'deleted', status };

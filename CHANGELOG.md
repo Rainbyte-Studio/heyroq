@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+- **Private beta waitlist**: new accounts request access (`waitlist/{uid}`, private to the owner and administrators) and can create their profile and claim a username only after an administrator approves them. Sign-up mode in `platformSettings/signup`: `waitlist` (default when unset), `open` or `closed`. Enforced in `firestore.rules`; existing profiles are unaffected. Administrators switch the mode and approve or decline requests in the Moderation Dashboard. Account deletion removes the waitlist entry. See `docs/PRIVATE_BETA.md`.
+
 ### Pending Legal & Operator Confirmation
 - Complete pre-publication legal review of statutory entity details, postal address, data retention schedules, minimum age threshold, and governing jurisdiction flagged inside `/privacy` and `/terms` (operational support mailbox `help@rainbyte.studio` and public routes are configured in `src/config/publicConfig.ts`).
 

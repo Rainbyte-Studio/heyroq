@@ -8,6 +8,7 @@ import {
   fetchPinById,
 } from '../../services/pinService';
 import { CloseButton } from '../Common/CloseButton';
+import { BetaAccessSection } from './BetaAccessSection';
 import { reviewMessageReport, type MessageReview } from '../../services/messagingService';
 import {
   ShieldAlert,
@@ -233,6 +234,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, onSelectPin }) 
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 subtle-glass-scrollbar pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6">
+          <BetaAccessSection />
           {loading ? (
             <div className="py-16 text-center text-slate-500 dark:text-white/45 text-xs flex flex-col items-center gap-2">
               <Loader2 className="w-6 h-6 animate-spin text-[var(--brand-primary)]" />

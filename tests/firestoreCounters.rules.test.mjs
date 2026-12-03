@@ -22,8 +22,11 @@ before(async () => {
 });
 beforeEach(async () => {
   await env.clearFirestore();
-  await env.withSecurityRulesDisabled(context => {
-    return setDoc(doc(context.firestore(), 'usernameRegistryState/v1'), { ready: true });
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'usernameRegistryState/v1'), { ready: true });
+    // Existing suites exercise profile rules with sign-ups open; the private beta
+    // suite below switches the mode explicitly.
+    await setDoc(doc(context.firestore(), 'platformSettings/signup'), { mode: 'open' });
   });
 });
 after(async () => { if (env) await env.cleanup(); });
@@ -848,5 +851,79 @@ describe('Direct messaging (Phase 1) read-only client access', () => {
     await assertFails(getDoc(doc(alice(), 'messagingAudit', 'entry')));
     await assertFails(setDoc(doc(alice(), 'messagingAudit', 'entry'), { action: 'reviewReport' }));
     await assertFails(getDocs(query(collectionGroup(alice(), 'blocks'), where('blockedUid', '==', 'carol'))));
+  });
+});
+
+describe('Private beta waitlist', () => {
+  const setMode = async (mode) => env.withSecurityRulesDisabled(async context => {
+    if (mode) await setDoc(doc(context.firestore(), 'platformSettings/signup'), { mode });
+    else await deleteDoc(doc(context.firestore(), 'platformSettings/signup'));
+  });
+  const entry = (overrides = {}) => ({
+    uid: 'bob', displayName: 'Bob', requestedUsername: 'bobby', status: 'pending',
+    createdAt: '2026-12-03T00:00:00.000Z', updatedAt: '2026-12-03T00:00:00.000Z', ...overrides,
+  });
+  const staff = () => env.authenticatedContext('staff', { admin: true }).firestore();
+
+  it('defaults to the waitlist: no profile without an approved entry', async () => {
+    await setMode(null);
+    await assertFails(createProfile(bob(), profile({ uid: 'bob', username: 'bobby' })));
+    await assertSucceeds(setDoc(doc(bob(), 'waitlist/bob'), entry()));
+    await assertFails(createProfile(bob(), profile({ uid: 'bob', username: 'bobby' })));
+  });
+
+  it('lets an approved account create its profile and username', async () => {
+    await setMode('waitlist');
+    await assertSucceeds(setDoc(doc(bob(), 'waitlist/bob'), entry()));
+    await assertSucceeds(updateDoc(doc(staff(), 'waitlist/bob'), { status: 'approved', decidedBy: 'staff' }));
+    await assertSucceeds(createProfile(bob(), profile({ uid: 'bob', username: 'bobby' })));
+  });
+
+  it('prevents self-approval and forged entries', async () => {
+    await setMode('waitlist');
+    await assertFails(setDoc(doc(bob(), 'waitlist/bob'), entry({ status: 'approved' })));
+    await assertFails(setDoc(doc(bob(), 'waitlist/alice'), entry({ uid: 'alice' })));
+    await assertSucceeds(setDoc(doc(bob(), 'waitlist/bob'), entry()));
+    await assertFails(updateDoc(doc(bob(), 'waitlist/bob'), { status: 'approved' }));
+    await assertSucceeds(updateDoc(doc(bob(), 'waitlist/bob'), { displayName: 'Bob B.' }));
+  });
+
+  it('keeps entries private to the owner and administrators', async () => {
+    await setMode('waitlist');
+    await assertSucceeds(setDoc(doc(bob(), 'waitlist/bob'), entry()));
+    await assertSucceeds(getDoc(doc(bob(), 'waitlist/bob')));
+    await assertFails(getDoc(doc(alice(), 'waitlist/bob')));
+    await assertFails(getDocs(collection(alice(), 'waitlist')));
+    await assertSucceeds(getDocs(query(collection(staff(), 'waitlist'), where('status', '==', 'pending'))));
+  });
+
+  it('refuses new requests while closed but lets approved entries finish', async () => {
+    await setMode('waitlist');
+    await assertSucceeds(setDoc(doc(bob(), 'waitlist/bob'), entry()));
+    await assertSucceeds(updateDoc(doc(staff(), 'waitlist/bob'), { status: 'approved' }));
+    await setMode('closed');
+    await assertFails(setDoc(doc(env.authenticatedContext('carol').firestore(), 'waitlist/carol'), entry({ uid: 'carol' })));
+    await assertSucceeds(createProfile(bob(), profile({ uid: 'bob', username: 'bobby' })));
+  });
+
+  it('allows profiles immediately while open', async () => {
+    await setMode('open');
+    await assertSucceeds(createProfile(bob(), profile({ uid: 'bob', username: 'bobby' })));
+  });
+
+  it('keeps existing profiles working in every mode', async () => {
+    await seedAlice();
+    for (const mode of [null, 'waitlist', 'closed']) {
+      await setMode(mode);
+      await assertSucceeds(updateDoc(doc(alice(), 'users/alice'), { bio: `mode ${mode}` }));
+    }
+  });
+
+  it('keeps the sign-up mode publicly readable and admin-writable', async () => {
+    await setMode('waitlist');
+    await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), 'platformSettings/signup')));
+    await assertFails(setDoc(doc(alice(), 'platformSettings/signup'), { mode: 'open' }));
+    await assertSucceeds(setDoc(doc(staff(), 'platformSettings/signup'), { mode: 'closed' }));
+    await assertFails(setDoc(doc(staff(), 'platformSettings/signup'), { mode: 'everyone' }));
   });
 });

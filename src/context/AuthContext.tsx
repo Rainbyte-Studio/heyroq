@@ -20,6 +20,12 @@ import {
 } from '../services/accountSecurityService';
 import { invalidateUserProfileCache } from '../services/userService';
 import { checkUsernameAvailable, saveProfileWithUsername, validateUsername } from '../services/usernameService';
+import {
+  BetaAccessStatus,
+  checkBetaAccess,
+  joinWaitlist as joinWaitlistEntry,
+  leaveWaitlist as leaveWaitlistEntry,
+} from '../services/betaAccessService';
 
 export interface AuthUser {
   uid: string;
@@ -36,6 +42,11 @@ interface AuthContextType {
   loading: boolean;
   isAdmin: boolean;
   needsProfile: boolean;
+  /** Private beta state for a signed-in account without a profile; null while unknown. */
+  betaAccess: BetaAccessStatus | null;
+  joinWaitlist: (displayName: string, username: string) => Promise<void>;
+  leaveWaitlist: () => Promise<void>;
+  refreshBetaAccess: () => Promise<BetaAccessStatus | null>;
   signIn: (email: string, pass: string) => Promise<boolean>;
   signUp: (email: string, pass: string, displayName: string, username: string) => Promise<void>;
   signInWithGoogle: () => Promise<boolean>;
@@ -66,6 +77,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAdminClaim, setIsAdminClaim] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [missingProfileUid, setMissingProfileUid] = useState<string | null>(null);
+  const [betaAccess, setBetaAccess] = useState<BetaAccessStatus | null>(null);
 
   // Load Firestore user profile while keeping email strictly in memory (never written to public users/{uid})
   const fetchProfile = useCallback(async (uid: string, fallbackEmail?: string, fallbackDisplayName?: string | null) => {
@@ -295,12 +307,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const refreshBetaAccess = useCallback(async (): Promise<BetaAccessStatus | null> => {
+    const current = auth.currentUser;
+    if (!current) {
+      setBetaAccess(null);
+      return null;
+    }
+    const status = await checkBetaAccess(current.uid);
+    if (auth.currentUser?.uid === current.uid) setBetaAccess(status);
+    return status;
+  }, []);
+
+  // Private beta: when a signed-in account has no profile yet, find out whether
+  // it may create one, must request access, or is waiting for approval.
+  useEffect(() => {
+    if (!firebaseUser || missingProfileUid !== firebaseUser.uid) {
+      setBetaAccess(null);
+      return;
+    }
+    refreshBetaAccess().catch((err) => {
+      console.warn('[Heyroq Auth] Could not check beta access:', err?.code || err);
+      setBetaAccess('request');
+    });
+  }, [firebaseUser, missingProfileUid, refreshBetaAccess]);
+
+  const joinWaitlist = async (displayName: string, value: string) => {
+    const current = auth.currentUser;
+    if (!current) throw new Error('Sign in to join the waitlist.');
+    const name = validateDisplayName(displayName);
+    const username = value.trim() ? validateUsername(value) : undefined;
+    await joinWaitlistEntry({ uid: current.uid, email: current.email, displayName: name, requestedUsername: username });
+    setBetaAccess('pending');
+  };
+
+  const leaveWaitlist = async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    await leaveWaitlistEntry(current.uid);
+    await signOut();
+  };
+
   const signUp = async (email: string, pass: string, displayName: string, username: string) => {
     const name = validateDisplayName(displayName);
     const available = await checkUsernameAvailable(username);
     const { user: current } = await createUserWithEmailAndPassword(auth, email, pass);
     setMissingProfileUid(current.uid);
-    await completeProfile(name, available);
+    // Private beta: create the profile only when access is granted; otherwise
+    // record the request (the username is claimed after approval).
+    const access = await checkBetaAccess(current.uid);
+    setBetaAccess(access);
+    if (access === 'allowed') {
+      await completeProfile(name, available);
+    } else if (access === 'request') {
+      await joinWaitlist(name, available);
+    }
   };
 
   const signInWithGoogle = async () => {
@@ -399,6 +459,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         isAdmin: profileReady && isAdmin,
         needsProfile,
+        betaAccess,
+        joinWaitlist,
+        leaveWaitlist,
+        refreshBetaAccess,
         completeProfile,
         signIn,
         signUp,
