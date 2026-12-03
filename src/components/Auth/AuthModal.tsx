@@ -210,7 +210,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={mode === 'complete' ? 'Finish setting up your profile' : mode === 'signup' ? 'Join Heyroq' : mode === 'signin' ? 'Sign in to Heyroq' : 'Reset password'}
+        aria-label={betaView ? 'Join the Heyroq beta' : mode === 'complete' ? 'Finish setting up your profile' : mode === 'signup' ? 'Join Heyroq' : mode === 'signin' ? 'Sign in to Heyroq' : 'Reset password'}
         className="liquid-glass-modal rounded-[28px] sm:rounded-[32px] max-w-md w-full max-h-[92dvh] sm:max-h-[88vh] overflow-y-auto subtle-glass-scrollbar p-5 sm:p-7 relative text-slate-900 dark:text-white"
       >
         {/* Close Button */}

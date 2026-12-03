@@ -60,6 +60,8 @@ let browser;
 let server;
 try {
   await db.doc('progressionMaintenance/writers').set({ schemaVersion: 1, mode: 'running', generation: 'progressionV11', progressionStartsAtMs: 1 });
+  // Most flows sign up freely; the private beta scenario switches to the waitlist.
+  await db.doc('platformSettings/signup').set({ mode: 'open' });
   await build({ mode: 'browser-emulator', build: { outDir, rollupOptions: { input: 'tests/browser/index.html' } } });
   server = await preview({ mode: 'browser-emulator', build: { outDir }, preview: {
     host: '127.0.0.1', port: 4173, strictPort: true,
@@ -538,6 +540,36 @@ try {
 
   await ownerProfile.getByRole('button', { name: /Close/ }).first().click();
   await page.evaluate(() => window.heyroqTest.signOut());
+
+  // Private beta: with the waitlist on, sign-up records a request instead of a profile.
+  await db.doc('platformSettings/signup').set({ mode: 'waitlist' });
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Sign in to Heyroq' }).getByRole('button', { name: 'Sign up' }).click();
+  const betaJoin = page.getByRole('dialog', { name: 'Join Heyroq' });
+  await betaJoin.getByRole('textbox', { name: 'Display Name' }).fill('Beta Waiter');
+  await betaJoin.getByLabel('Email Address').fill(randomUUID() + '@example.test');
+  await betaJoin.getByLabel('Password', { exact: true }).fill('beta-test-password');
+  await betaJoin.getByRole('textbox', { name: 'Username' }).fill('beta_waiter');
+  await betaJoin.getByRole('button', { name: 'Create Free Account' }).click();
+  const betaDialog = page.getByRole('dialog', { name: 'Join the Heyroq beta' });
+  await betaDialog.getByText('You’re on the waitlist').waitFor();
+  const waiting = await db.collection('waitlist').where('requestedUsername', '==', 'beta_waiter').get();
+  assert.equal(waiting.size, 1);
+  const waitingUid = waiting.docs[0].id;
+  assert.equal(waiting.docs[0].get('status'), 'pending');
+  assert.equal((await db.doc('users/' + waitingUid).get()).exists, false);
+  assert.equal((await db.doc('usernames/beta_waiter').get()).exists, false);
+  // Approval opens the normal profile setup.
+  await waiting.docs[0].ref.update({ status: 'approved' });
+  await betaDialog.getByRole('button', { name: 'Check again' }).click();
+  const approvedSetup = page.getByRole('dialog', { name: 'Finish setting up your profile' });
+  await approvedSetup.getByRole('textbox', { name: 'Username' }).fill('beta_waiter');
+  await approvedSetup.getByRole('button', { name: 'Save Username' }).click();
+  await userMenu.waitFor();
+  assert.equal((await db.doc('usernames/beta_waiter').get()).get('uid'), waitingUid);
+  await page.evaluate(() => window.heyroqTest.signOut());
+  await db.doc('platformSettings/signup').set({ mode: 'open' });
+
   const engagementEmail = randomUUID() + '@example.test';
   await page.evaluate(email => window.heyroqTest.signUp(email, 'username-test-password'), engagementEmail);
   const setup = page.getByRole('dialog', { name: 'Finish setting up your profile' });
