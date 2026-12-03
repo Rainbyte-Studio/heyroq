@@ -8,11 +8,12 @@ Heyroq is in private beta. New accounts join a waitlist; an administrator approv
 |---|---|
 | PR #73 (`3db5cbd`): waitlist, sign-up modes, Moderation Dashboard → Private beta access, Privacy Policy, browser tests | Merged 2026-12-03; CI green |
 | PR #74 (`fc82427`): lockfile-only fix for high/critical dependency advisories | Merged 2026-12-03; CI green |
-| Web app | Live. The heyroq.com bundle from 2026-12-03 19:18 GMT contains the waitlist UI. |
-| Firestore rules | **Not deployed.** In a read-only check at 2026-12-03 ~22:20 Athens, the live rules were byte-identical to `66a416b` (the messaging release), with no `waitlist`, `platformSettings` or `hasSignupAccess`. |
-| `deleteUserAccount` (waitlist cleanup) | **Not deployed.** No function has been updated since 2026-11-29. |
-| `platformSettings/signup` | Missing. The code treats this as `waitlist`. |
-| Server-side enforcement | **Not active.** New accounts probably cannot create a waitlist entry, because the live rules deny it, and the old rules still allow creating a profile without approval. Next step: publish the main rules and redeploy `deleteUserAccount`, then do one test sign-up. |
+| Web app (https://heyroq.com) | Live. The bundle from 2026-12-03 19:18 GMT contains the waitlist UI. |
+| Firestore rules | **Deployed 2026-12-03 ~22:30 Athens**, published from main `de0424c` in the Firebase Console. The live hash equals main. Before that, a read-only check had found the live rules still at `66a416b`, without the waitlist rules. |
+| `deleteUserAccount` (waitlist cleanup) | **Deployed 2026-12-03 20:35 UTC** as `deleteuseraccount-00005-wuw`, built from `de0424c` with identical identity, resources, env and IAM. The previous revision was `-00004-tix`. |
+| Signed-out checks | Reading `platformSettings/signup` returns 404, so the read is allowed and the document is missing. Reading `waitlist/{uid}` returns 403. |
+| `platformSettings/signup` | Missing, so the mode is `waitlist`. |
+| End-to-end test sign-up | Pending. The owner will sign up with a second email, approve it and pick a username. |
 
 Related surface: the Heyroq page on rainbyte.studio links "Join the waitlist" to https://heyroq.com and explains the private beta (rainbyte-studio PRs #6 and #8). Beta sign-ups are product users, not Rainbyte CRM leads.
 
