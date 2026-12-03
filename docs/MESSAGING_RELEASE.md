@@ -1,7 +1,8 @@
 # Direct Messaging, Phase 1 — release runbook
 
-Status: prepared 2026-11-29. Nothing in this document has been run against production.
-Code: PRs #67–#70 and the PR that adds this file. Design and decisions: the project plan
+Status: **released.** The backend went live 2026-11-29 and the frontend flag was published by
+2026-12-03. See "Release record" at the end of this file.
+Code: PRs #67–#71. Design and decisions: the project plan
 `claude/MESSAGING_PHASE1_PLAN.md` (decisions D1–D7).
 
 This runbook does **not** deploy anything. Every numbered step below that touches
@@ -147,3 +148,24 @@ Each step is a separate approval. Stop on any unexpected diff or error.
   misuse is handled with account suspension.
 - The emulator verifies Rules, the callable and the browser flow. It does not certify
   Enterprise index build state, billing or production IAM.
+
+## Release record
+
+Every step was approved by the owner at the time it ran. Times are Europe/Athens.
+
+| Step | When | Result |
+|---|---|---|
+| 1. Indexes and Rules | 2026-11-29 ~20:35 | 3 indexes Enabled (19 total). Rules from `66a416b` published in the Console; the live hash was verified after a reload. |
+| 2. Deletion worker | 2026-11-29 ~20:57 | `reconcileAccountDeletion` `-00004-xaj` from `66a416b`, previously `-00003-bof` from `6b69b71`. Identity, resources, env and IAM are unchanged; the Scheduler gets 204. |
+| 3. Callable | 2026-11-29 ~21:08 | `messagingV1` `-00001-tuk` (SA `hq-rt-engagement`, max 10, `allUsers` invoker). An unauthenticated POST returns 401 `UNAUTHENTICATED`. |
+| 4. Moderator claim | 2026-11-29 ~21:16 | The owner account has the `admin` claim. Dry run, then apply; verified by read-back. |
+| 5. Testers | — | Skipped by owner decision: the app had 2 users. |
+| 6. Kill switch | 2026-11-29 ~21:21 | `messagingControl/v1` = `{enabled: true}`, so sending is open to everyone. |
+| 7. Frontend flag | by 2026-12-03 | Published from AI Studio with `VITE_MESSAGING_ENABLED=true`. The live bundle contains the Messages UI. |
+| 8. Monitoring | ongoing | 0 conversations as of 2026-12-03. |
+
+Operator notes:
+- Functions were deployed from a clean Cloud Shell clone with `gcloud functions deploy --gen2`.
+- The arguments were copied from the observed config: `--update-env-vars` keeps the extra variables, and the IAM policy was diffed before and after.
+- Cloud Shell's default project may not be `rainbyte-studio`, so always pass `--project`.
+

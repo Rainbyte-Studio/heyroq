@@ -8,9 +8,24 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 ## [Unreleased]
 
 ### Added
+- **Direct messages (Phase 1)**: private one-to-one text conversations between mutual followers.
+  - Messages window, a navbar unread badge, and a profile "Message" button.
+  - Mark read, hide, block/unblock, and report a message.
+  - Moderators see a reported message plus up to 10 earlier ones, and every view is audited.
+  - Account deletion removes the account's conversations for both people.
+  - All writes go through the `messagingV1` callable, which enforces mutual follow, blocks, a 2000-character limit and rate limits (20 per minute, 300 per day).
+  - Gated by the build flag `VITE_MESSAGING_ENABLED` and the server switch `messagingControl/v1`.
+  - Privacy and Terms sections describe it (not end-to-end encrypted).
+  - See `docs/MESSAGING_RELEASE.md`.
 - **Private beta waitlist**: new accounts request access (`waitlist/{uid}`, private to the owner and administrators) and can create their profile and claim a username only after an administrator approves them. Sign-up mode in `platformSettings/signup`: `waitlist` (default when unset), `open` or `closed`. Enforced in `firestore.rules`; existing profiles are unaffected. Administrators switch the mode and approve or decline requests in the Moderation Dashboard. Account deletion removes the waitlist entry. See `docs/PRIVATE_BETA.md`.
 
+### Changed
+- **Mobile performance**: vendor chunks; per-country geography chunks, so the geography picker drops from about 653 kB to 7 kB gzip plus the chosen country; lazy-loaded overlays.
+- **About Heyroq** opens as a centered window on mobile.
+- **Mobile search close control** uses the shared close button.
+
 ### Security
+- **Firestore rules hardening**: an allowlist and size caps for profile fields, user deletion only through the account-deletion flow, and server-bounded `createdAt` on pins and comments.
 - Updated the lockfile to resolve high and critical dependency advisories (no direct dependency changes). 10 moderate advisories remain in `functions/` pending a breaking `firebase-admin` 14 upgrade.
 
 ### Pending Legal & Operator Confirmation
