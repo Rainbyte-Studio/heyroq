@@ -563,6 +563,7 @@ try {
   await waiting.docs[0].ref.update({ status: 'approved' });
   await betaDialog.getByRole('button', { name: 'Check again' }).click();
   const approvedSetup = page.getByRole('dialog', { name: 'Finish setting up your profile' });
+  await approvedSetup.getByRole('textbox', { name: 'Display Name' }).fill('Beta Waiter');
   await approvedSetup.getByRole('textbox', { name: 'Username' }).fill('beta_waiter');
   await approvedSetup.getByRole('button', { name: 'Save Username' }).click();
   await userMenu.waitFor();
