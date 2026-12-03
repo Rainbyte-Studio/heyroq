@@ -15,6 +15,7 @@ import { AppLink } from '../../utils/appRoutes';
 import { BRAND_IDENTITY } from '../../config/brandConfig';
 import { Wordmark } from '../Common/Wordmark';
 import { CloseButton } from '../Common/CloseButton';
+import { BetaWaitlistPanel } from './BetaWaitlistPanel';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -29,7 +30,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAuthenticated,
   initialMode = 'signin',
 }) => {
-  const { signIn, signUp, signInWithGoogle, resetPassword, needsProfile, firebaseUser, completeProfile, signOut } = useAuth();
+  const { signIn, signUp, signInWithGoogle, resetPassword, needsProfile, firebaseUser, completeProfile, signOut, betaAccess } = useAuth();
+  // Private beta: an account without a profile and without access sees the waitlist.
+  const betaView = needsProfile && betaAccess !== 'allowed';
 
   const [requestedMode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initialMode);
   const mode = needsProfile ? 'complete' : requestedMode;
@@ -224,21 +227,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <Wordmark id="auth-brand-wordmark" size="modal" />
           </div>
           <h2 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {mode === 'complete' ? 'Finish setting up your profile' : mode === 'signup'
+            {betaView ? 'Join the Heyroq beta' : mode === 'complete' ? 'Finish setting up your profile' : mode === 'signup'
               ? 'Join Heyroq'
               : mode === 'signin'
                 ? 'Welcome Back'
                 : 'Reset Password'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-white/55 mt-1 max-w-xs mx-auto leading-relaxed">
-            {mode === 'complete' ? 'Choose the username people will use to find you.' : mode === 'signup'
-              ? 'Discover and pin secret places, food hubs & events'
+            {betaView ? 'Private beta · access by invitation from the waitlist' : mode === 'complete' ? 'Choose the username people will use to find you.' : mode === 'signup'
+              ? 'Private beta: new accounts join the waitlist and get access once approved.'
               : mode === 'signin'
                 ? 'Sign in to like, comment, and save your map discoveries'
                 : 'Enter your email to receive recovery instructions'}
           </p>
         </div>
 
+        {betaView ? (
+          <BetaWaitlistPanel onDone={handleModalClose} />
+        ) : (
+        <>
         {/* Feedback messages */}
         {errorMsg && (
           <div className="mb-4 p-3.5 bg-red-500/10 dark:bg-red-950/75 border border-red-500/30 dark:border-red-500/40 text-red-800 dark:text-red-200 rounded-2xl text-xs flex flex-col gap-2">
@@ -486,6 +493,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </p>
           )}
         </div>}
+
+        </>
+        )}
 
         {/* Legal & Operator Attribution Links */}
         <div className="mt-4 pt-3.5 border-t border-slate-900/8 dark:border-white/10 text-center space-y-1.5">

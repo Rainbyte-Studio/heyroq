@@ -40,6 +40,24 @@ service cloud.firestore {
       );
     }
 
+    // ---------------------------------------------------------
+    // Private beta: sign-up mode and waitlist
+    // ---------------------------------------------------------
+    // 'waitlist' (default when unset): a profile can be created only after an
+    // administrator approves the account's waitlist entry. 'open': anyone may
+    // create a profile. 'closed': no new waitlist requests; approved entries can
+    // still finish their profile. Existing profiles are never affected.
+    function signupMode() {
+      let settings = /databases/$(database)/documents/platformSettings/signup;
+      return exists(settings) ? get(settings).data.get('mode', 'waitlist') : 'waitlist';
+    }
+
+    function hasSignupAccess(userId) {
+      let entry = /databases/$(database)/documents/waitlist/$(userId);
+      return signupMode() == 'open' || isAdmin() ||
+        (exists(entry) && get(entry).data.get('status', 'pending') == 'approved');
+    }
+
     function validUsername(username) {
       return username is string && username.matches('^[a-z0-9_]{3,24}$');
     }
@@ -262,6 +280,50 @@ service cloud.firestore {
       return !exists(/databases/$(database)/documents/progressionMaintenance/geography-v11-reset);
     }
 
+    // Sign-up mode: public read (the sign-up form shows it), admin-only writes.
+    match /platformSettings/signup {
+      allow get: if true;
+      allow write: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['mode', 'updatedAt', 'updatedBy']) &&
+        request.resource.data.mode in ['waitlist', 'open', 'closed'];
+    }
+
+    // Private waitlist entries: the account owner and administrators only.
+    function validWaitlistText(data, key, maxSize) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxSize);
+    }
+
+    match /waitlist/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isNonAnonymous() && isOwner(userId) &&
+        signupMode() == 'waitlist' &&
+        !exists(/databases/$(database)/documents/users/$(userId)) &&
+        !exists(/databases/$(database)/documents/accountDeletionLocks/$(userId)) &&
+        request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'requestedUsername', 'status', 'createdAt', 'updatedAt']) &&
+        request.resource.data.uid == userId &&
+        request.resource.data.status == 'pending' &&
+        (!('email' in request.resource.data) || request.resource.data.email == request.auth.token.email) &&
+        validWaitlistText(request.resource.data, 'displayName', 100) &&
+        validWaitlistText(request.resource.data, 'requestedUsername', 24) &&
+        validWaitlistText(request.resource.data, 'createdAt', 40) &&
+        validWaitlistText(request.resource.data, 'updatedAt', 40);
+
+      // Owners may edit their request while pending; only admins decide.
+      allow update: if (isOwner(userId) &&
+          resource.data.status == 'pending' && request.resource.data.status == 'pending' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'requestedUsername', 'updatedAt']) &&
+          validWaitlistText(request.resource.data, 'displayName', 100) &&
+          validWaitlistText(request.resource.data, 'requestedUsername', 24) &&
+          validWaitlistText(request.resource.data, 'updatedAt', 40)) ||
+        (isAdmin() &&
+          request.resource.data.status in ['pending', 'approved', 'declined'] &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt', 'decidedBy', 'updatedAt']));
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
     // Server-owned tombstones prevent recreation during and after deletion.
     match /accountDeletionLocks/{userId} {
       allow read, write: if false;
@@ -276,6 +338,7 @@ service cloud.firestore {
 
       // Only authenticated owner may create their own profile matching auth UID
       allow create: if isNonAnonymous() && isOwner(userId) && usernameRegistryReady() &&
+                       hasSignupAccess(userId) &&
                        !exists(/databases/$(database)/documents/accountDeletionLocks/$(userId)) &&
                        isValidUserCreate(request.resource.data, userId) &&
                        hasUsernameClaim(userId, request.resource.data);
