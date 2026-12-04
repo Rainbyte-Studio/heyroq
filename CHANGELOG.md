@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.2.0-beta.3] - 2026-12-04
+
+### Fixed
+- Browser test (`tests/browser/run.mjs`): profile setup steps wait for a ready, stable form and for the dialog to close (up to 45 s), instead of failing intermittently on "User menu". The three "signed in" waits (UI sign-up, approved waitlist setup, resumed setup) allow 45 s. A failure now reports the open dialogs and recent console warnings.
+
 ## [0.2.0-beta.2] - 2026-12-04
 
 ### Added

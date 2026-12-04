@@ -118,6 +118,50 @@ try {
   const context = await isolatedContext();
 
   const page = await context.newPage();
+  // Recent app warnings and errors, printed only when a step below fails.
+  const consoleTail = [];
+  page.on('console', message => {
+    if (message.type() !== 'warning' && message.type() !== 'error') return;
+    consoleTail.push(`[${message.type()}] ${message.text()}`.slice(0, 300));
+    if (consoleTail.length > 20) consoleTail.shift();
+  });
+  page.on('pageerror', error => consoleTail.push(`[pageerror] ${String(error).slice(0, 300)}`));
+
+  // Profile setup can re-render while beta access or the profile listener settles.
+  // Fill only once the form is ready, re-fill if a re-render reset it, and wait for
+  // the dialog to close; on failure report what the dialog and console show.
+  async function completeProfileSetup(dialog, displayName, username) {
+    const save = dialog.getByRole('button', { name: 'Save Username' });
+    const nameBox = dialog.getByRole('textbox', { name: 'Display Name' });
+    const handleBox = dialog.getByRole('textbox', { name: 'Username' });
+    await save.waitFor();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await page.waitForFunction(button => !button.disabled, await save.elementHandle());
+      await nameBox.fill(displayName);
+      await handleBox.fill(username);
+      await page.waitForTimeout(150);
+      if (await nameBox.inputValue() === displayName && await handleBox.inputValue() === username) break;
+    }
+    await save.click();
+    try {
+      await dialog.waitFor({ state: 'hidden', timeout: 45000 });
+    } catch (error) {
+      const text = await dialog.innerText({ timeout: 1000 }).catch(() => '(dialog not readable)');
+      throw new Error(`Profile setup for ${username} did not finish.\nDialog: ${text.replace(/\s+/g, ' ').slice(0, 600)}\nConsole:\n${consoleTail.join('\n') || '(none)'}`, { cause: error });
+    }
+  }
+
+  // Waits for the signed-in navbar; on failure reports any open dialog and the console.
+  async function waitForSignedIn(label) {
+    const menu = page.getByRole('button', { name: 'User menu' });
+    try {
+      await menu.waitFor({ timeout: 45000 });
+    } catch (error) {
+      const dialogs = await page.getByRole('dialog').allInnerTexts().catch(() => []);
+      throw new Error(`Not signed in after ${label}.\nOpen dialogs: ${dialogs.map(text => text.replace(/\s+/g, ' ').slice(0, 400)).join(' | ') || '(none)'}\nConsole:\n${consoleTail.join('\n') || '(none)'}`, { cause: error });
+    }
+  }
+
   await page.goto(origin + '/tests/browser/index.html');
   await page.waitForFunction(() => Boolean(window.heyroqTest));
   const read = url => page.evaluate(async source => {
@@ -516,7 +560,7 @@ try {
   await signupUsername.fill('First_Handle');
   await join.getByRole('button', { name: 'Create Free Account' }).click();
   const userMenu = page.getByRole('button', { name: 'User menu' });
-  await userMenu.waitFor();
+  await waitForSignedIn('UI sign-up (first_handle)');
   const claim = await db.doc('usernames/first_handle').get();
   assert.equal((await db.doc('users/' + claim.get('uid')).get()).get('username'), 'first_handle');
 
@@ -563,10 +607,8 @@ try {
   await waiting.docs[0].ref.update({ status: 'approved' });
   await betaDialog.getByRole('button', { name: 'Check again' }).click();
   const approvedSetup = page.getByRole('dialog', { name: 'Finish setting up your profile' });
-  await approvedSetup.getByRole('textbox', { name: 'Display Name' }).fill('Beta Waiter');
-  await approvedSetup.getByRole('textbox', { name: 'Username' }).fill('beta_waiter');
-  await approvedSetup.getByRole('button', { name: 'Save Username' }).click();
-  await userMenu.waitFor();
+  await completeProfileSetup(approvedSetup, 'Beta Waiter', 'beta_waiter');
+  await waitForSignedIn('approved waitlist setup');
   assert.equal((await db.doc('usernames/beta_waiter').get()).get('uid'), waitingUid);
   await page.evaluate(() => window.heyroqTest.signOut());
   await db.doc('platformSettings/signup').set({ mode: 'open' });
@@ -574,10 +616,8 @@ try {
   const engagementEmail = randomUUID() + '@example.test';
   await page.evaluate(email => window.heyroqTest.signUp(email, 'username-test-password'), engagementEmail);
   const setup = page.getByRole('dialog', { name: 'Finish setting up your profile' });
-  await setup.getByRole('textbox', { name: 'Display Name' }).fill('Resumed Explorer');
-  await setup.getByRole('textbox', { name: 'Username' }).fill('resumed_explorer');
-  await setup.getByRole('button', { name: 'Save Username' }).click();
-  await userMenu.waitFor();
+  await completeProfileSetup(setup, 'Resumed Explorer', 'resumed_explorer');
+  await waitForSignedIn('resumed profile setup');
   assert.ok((await db.doc('usernames/resumed_explorer').get()).exists);
   const engagementUid = (await db.doc('usernames/resumed_explorer').get()).get('uid');
   const engagementProfile = db.collection('users').doc(engagementUid);
