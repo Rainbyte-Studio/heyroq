@@ -38,17 +38,17 @@ function collectFilesRecursively(dir: string, extensions: string[]): string[] {
   return results;
 }
 
-test('Root package.json defines canonical Heyroq identity and SemVer 0.2.0-beta.1', () => {
+test('Root package.json defines canonical Heyroq identity and a beta SemVer', () => {
   const pkgRaw = readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8');
   const pkg = JSON.parse(pkgRaw) as { name: string; version: string };
 
   assert.equal(pkg.name, 'heyroq');
-  assert.equal(pkg.version, '0.2.0-beta.1');
+  assert.match(pkg.version, /^0\.\d+\.\d+-beta\.\d+$/);
 
   assert.equal(APP_VERSION.productName, 'Heyroq');
   assert.equal(APP_VERSION.packageName, 'heyroq');
   assert.equal(APP_VERSION.version, pkg.version);
-  assert.equal(APP_VERSION.displayVersion, 'v0.2.0-beta.1');
+  assert.equal(APP_VERSION.displayVersion, `v${pkg.version}`);
   assert.equal(APP_VERSION.releaseChannel, 'Beta');
   assert.ok(Object.isFrozen(APP_VERSION), 'APP_VERSION must be immutable');
 });

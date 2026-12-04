@@ -1,7 +1,7 @@
 {
   "name": "heyroq",
   "private": true,
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/**/*.test.ts tests/*.test.cjs"
+    "test": "tsx --test tests/**/*.test.ts tests/*.test.cjs",
+    "version:bump": "node scripts/version.mjs bump",
+    "version:check": "node scripts/version.mjs check"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

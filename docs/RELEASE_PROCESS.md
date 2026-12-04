@@ -20,19 +20,18 @@ Refer to [`docs/VERSIONING.md`](./VERSIONING.md) to select the next Semantic Ver
 
 ## 2. Step-by-Step Version Increment
 
-1. **Update Root `package.json`**
-   Edit `"version"` in `/package.json` (or run `npm version <new-version> --no-git-tag-version` so npm does not auto-create a Git commit/tag prematurely):
-   ```bash
-   npm version 0.1.0-beta.2 --no-git-tag-version
-   ```
-   *(Note: `functions/package.json` governs isolated Cloud Functions runtime dependencies and does not need to change for frontend UI releases unless backend function packages are versioned separately.)*
+Every change merged to `main` gets a version (see [`docs/VERSIONING.md`](./VERSIONING.md) §2).
 
-2. **Update `CHANGELOG.md`**
-   - Move completed items under `## [Unreleased]` into a new dated section:
-     ```markdown
-     ## [0.1.0-beta.2] - YYYY-MM-DD
-     ```
-   - Categorize changes under `Added`, `Changed`, `Fixed`, `Security`, or `Removed`.
+1. **Describe the change** under `## [Unreleased]` in `CHANGELOG.md`.
+
+2. **Bump the version** in the PR branch:
+   ```bash
+   npm run version:bump -- <prerelease|patch|minor|major|rc|stable>
+   ```
+   This updates `package.json`, `package-lock.json`, `docs/VERSIONING.md` and turns the
+   Unreleased notes into `## [<version>] - <date>`. It does not commit, tag or push.
+   *(`functions/package.json` is not versioned separately; Cloud Functions carry the
+   product version as a `heyroq-version` label at deploy time.)*
 
 3. **Verify Public Legal & Support Configuration**
    - Confirm public routes (`/about`, `/privacy`, `/terms`, `/support`), operational support email (`help@rainbyte.studio`), and optional `releaseChangelogUrl` in `src/config/publicConfig.ts`.
@@ -97,6 +96,11 @@ git push origin v0.1.0-beta.1
 ---
 
 ## 6. Publishing & Deployment Separation
+
+After any publish or deploy, run the release manifest (`docs/RELEASE_MANIFEST.md`). The
+frontend row must show the new version, and redeployed functions should carry
+`heyroq-version=<version with dots as dashes>` (`gcloud functions deploy ... --update-labels=heyroq-version=0-2-0-beta-2`).
+
 
 Heyroq separates **Frontend Hosting** from **Firebase Backend Infrastructure** (see [`docs/FIREBASE_RELEASE_CHECKLIST.md`](./FIREBASE_RELEASE_CHECKLIST.md)):
 

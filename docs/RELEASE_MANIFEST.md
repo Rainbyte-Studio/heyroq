@@ -13,7 +13,8 @@ release is complete only when the manifest reports no drift.
 | Storage rules | Rules API release `firebase.storage/rainbyte-studio.firebasestorage.app` | `storage.rules` | text differs beyond whitespace (exact SHA-256 also recorded) |
 | Indexes | Firestore Admin API, named database | `firestore.indexes.json` | an index is missing, extra or not `READY` |
 | Functions | Cloud Functions v2 API (Gen 1 and Gen 2) | exports of `functions/lib/index.js` | an export is not deployed, an unknown function is deployed, or a Gen 2 function is not `ACTIVE` |
-| Frontend | `https://heyroq.com/` entry bundle and `Last-Modified` | none (AI Studio publishes without a git commit) | reported only |
+| Frontend version | `<meta name="heyroq-version">` on `https://heyroq.com/`, entry bundle, `Last-Modified` | `package.json` version | reported as `BEHIND`; fails `--check` only with `--require-frontend` |
+| Function version labels | `heyroq-version` label of each function | `package.json` version | reported only (count of functions carrying the current label) |
 
 Function revisions and update times are recorded but not compared. The source of a
 function is not compared either: the manifest proves *what is deployed*, not *which
@@ -37,7 +38,7 @@ node scripts/release-manifest.mjs --check --out=docs/releases/$(date -u +%F).jso
 - It uses `gcloud auth print-access-token`, so the operator needs read access to Firebase
   Rules, Firestore indexes and Cloud Functions in `rainbyte-studio`.
 - It only sends GET and HEAD requests. It needs no Admin SDK and prints no emails or uids.
-- `--check` exits 1 on drift. Errors exit 2.
+- `--check` exits 1 on drift. Add `--require-frontend` after an AI Studio publish to also require the served version to equal the repository version. Errors exit 2.
 - Commit the JSON file with the release notes if you want a durable record.
 
 ## Release checklist
