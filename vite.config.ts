@@ -16,10 +16,10 @@ function readCanonicalPackageMetadata(): {name: string; version: string} {
     const raw = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as RootPackageJson;
     return {
       name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'heyroq',
-      version: typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '0.2.0-beta.1',
+      version: typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '0.0.0-unknown',
     };
   } catch {
-    return {name: 'heyroq', version: '0.2.0-beta.1'};
+    return {name: 'heyroq', version: '0.0.0-unknown'};
   }
 }
 
@@ -124,6 +124,22 @@ function geographyCatalogPlugin(): Plugin {
   };
 }
 
+/**
+ * Stamps the served index.html with the app version and build date, so the release
+ * manifest (and anyone with view-source) can tell which version heyroq.com is serving.
+ */
+function versionMetaPlugin(version: string, buildDate: string): Plugin {
+  return {
+    name: 'heyroq-version-meta',
+    transformIndexHtml() {
+      return [
+        {tag: 'meta', attrs: {name: 'heyroq-version', content: version}, injectTo: 'head'},
+        {tag: 'meta', attrs: {name: 'heyroq-build-date', content: buildDate}, injectTo: 'head'},
+      ];
+    },
+  };
+}
+
 const VENDOR_CHUNKS: Array<[string, RegExp]> = [
   ['vendor-react', /\/node_modules\/(react|react-dom|scheduler)\//],
   ['vendor-firebase', /\/node_modules\/(firebase|@firebase\/[^/]+|re2js|idb)\//],
@@ -146,7 +162,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     appType: 'spa',
-    plugins: [react(), tailwindcss(), geographyCatalogPlugin()],
+    plugins: [react(), tailwindcss(), geographyCatalogPlugin(), versionMetaPlugin(pkg.version, buildDate)],
     define: {
       __HEYROQ_BROWSER_EMULATOR__: mode === 'browser-emulator',
       __HEYROQ_PACKAGE_NAME__: JSON.stringify(pkg.name),

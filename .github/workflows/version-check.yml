@@ -1,0 +1,16 @@
+name: Version Check
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Every change to main must raise the version (docs/VERSIONING.md)
+        run: node scripts/version.mjs check --base=origin/${{ github.base_ref }}

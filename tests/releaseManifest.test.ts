@@ -74,3 +74,11 @@ test('the tool is read-only and targets the Heyroq project and database', () => 
   assert.doesNotMatch(source, /method:\s*'(POST|PUT|PATCH|DELETE)'/);
   assert.doesNotMatch(source, /firebase-admin/);
 });
+
+test('reads the served app version and the function version label', () => {
+  assert.equal(manifest.servedVersion('<head><meta name="heyroq-version" content="0.2.0-beta.2"></head>'), '0.2.0-beta.2');
+  assert.equal(manifest.servedVersion('<head></head>'), null);
+  assert.equal(manifest.versionLabel('0.2.0-beta.2'), '0-2-0-beta-2');
+  const [fn] = manifest.compareFunctions(['a'], [{ name: 'projects/p/locations/r/functions/a', environment: 'GEN_2', state: 'ACTIVE', labels: { 'heyroq-version': '0-2-0-beta-2' } }]).functions;
+  assert.equal(fn.versionLabel, '0-2-0-beta-2');
+});

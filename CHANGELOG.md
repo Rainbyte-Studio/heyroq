@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.2.0-beta.2] - 2026-12-04
+
+### Added
+- **Versioning on every change**: each change merged to `main` gets a new version in `package.json`, made with `npm run version:bump -- <prerelease|patch|minor|major>`, which also moves these notes into a dated section. CI (`version-check`) rejects a pull request that does not raise the version or leaves the version files inconsistent. The served page carries `<meta name="heyroq-version">`, and the release manifest compares it with the repository. See `docs/VERSIONING.md`.
+- **Release manifest** (`scripts/release-manifest.mjs`): a read-only comparison of live Firestore/Storage rules, indexes, Cloud Functions and the frontend with the repository. See `docs/RELEASE_MANIFEST.md`.
+
+### Security
+- Cloud Functions dependencies: `firebase-admin` 14 and `firebase-functions` 7, with a `uuid` override; 0 advisories in `functions/`. Applies to each function at its next deploy.
+
+## [0.2.0-beta.1] - 2026-12-03
+
 ### Added
 - **Direct messages (Phase 1)**: private one-to-one text conversations between mutual followers.
   - Messages window, a navbar unread badge, and a profile "Message" button.

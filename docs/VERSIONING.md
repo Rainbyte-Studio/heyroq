@@ -8,7 +8,7 @@ Heyroq uses **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH[-prerelease][+buil
 
 - **File:** `/package.json`
 - **Package Name:** `"heyroq"`
-- **Current Version:** `"0.2.0-beta.1"`
+- **Current Version:** `"0.2.0-beta.2"`
 
 All UI surfaces—including the **About Heyroq** modal, navigation dropdown, user profile footer, and desktop status bar—read version data exclusively through `src/config/version.ts` (`APP_VERSION`).
 
@@ -16,7 +16,68 @@ All UI surfaces—including the **About Heyroq** modal, navigation dropdown, use
 
 ---
 
-## 2. Semantic Versioning Policy
+## 2. Every Change Gets a Version
+
+Each pull request merged to `main` raises the version, including documentation, tooling
+and backend-only changes. The version therefore identifies an exact state of the product:
+the app shows it, the served page carries it, and the changelog says what it contains.
+
+### How to version a change
+
+1. Describe the change under `## [Unreleased]` in `CHANGELOG.md` (`Added`, `Changed`,
+   `Fixed`, `Security`, `Removed`).
+2. Pick the bump type and run it in the PR branch:
+
+   ```bash
+   npm run version:bump -- <type>            # date defaults to today (UTC)
+   npm run version:bump -- patch --date=2026-12-05
+   ```
+
+   | Type | Use for | Example |
+   | :--- | :--- | :--- |
+   | `prerelease` | Docs, tests, tooling, CI, refactors, chores, small copy or style tweaks | `0.2.0-beta.1` → `0.2.0-beta.2` |
+   | `patch` | Bug fixes, security hardening, performance, accessibility fixes, backend-only fixes | `0.2.0-beta.2` → `0.2.1-beta.1` |
+   | `minor` | New user-facing features or product modules | `0.2.1-beta.1` → `0.3.0-beta.1` |
+   | `major` | Incompatible data or contract changes (after `1.0.0`) | `1.4.2` → `2.0.0` |
+   | `rc` | Feature freeze before a stable release | `0.9.0-beta.3` → `0.9.0-rc.1` |
+   | `stable` | General availability | `1.0.0-rc.2` → `1.0.0` |
+
+   The command updates `package.json`, `package-lock.json`, the "Current Version" line
+   above, and moves the Unreleased notes into `## [<version>] - <date>`. It never commits,
+   tags or pushes.
+3. Commit the result with the change.
+
+When several bump types apply, use the highest (a PR with a feature and a fix is `minor`).
+If another PR merged first with the same version, rebase and bump again.
+
+### Enforcement
+
+- **CI:** `.github/workflows/version-check.yml` runs `node scripts/version.mjs check
+  --base=origin/main` on every pull request. It fails when the version is not higher than
+  `main`, the lockfile or this document disagree with `package.json`, or the changelog has
+  no non-empty section for the version.
+- **Locally:** `npm run version:check` (consistency only) or
+  `node scripts/version.mjs check --base=origin/main`.
+- The check only protects changes that go through pull requests. Branch protection on
+  `main` (require PRs and the `version` status check) closes the gap for direct pushes.
+
+### Where the version appears
+
+| Place | How |
+| :--- | :--- |
+| App UI | Navbar version badge, About Heyroq (version, channel, build identifier), profile footer, footer of `/about`, `/privacy`, `/terms`, `/support`; all read `APP_VERSION` from `src/config/version.ts`. |
+| Served page | `<meta name="heyroq-version">` and `<meta name="heyroq-build-date">` in `index.html`, added at build time by `vite.config.ts`. |
+| Release manifest | `scripts/release-manifest.mjs` reports the served version against the repository version (`OK` or `BEHIND`). `--require-frontend` makes `BEHIND` fail `--check`. |
+| Cloud Functions | Deploys add `--update-labels=heyroq-version=<version with dots as dashes>` (for example `0-2-0-beta-2`). The manifest counts the functions carrying the current label. |
+| Changelog | `CHANGELOG.md`, one dated section per version. |
+| Project docs | `PROJECT_STATUS.md` records the version on `main` and the version live on heyroq.com. |
+
+The live frontend can lag behind `main`, because publishing in AI Studio is a separate
+step. The manifest makes that visible instead of hiding it.
+
+---
+
+## 3. Semantic Versioning Policy
 
 Version numbers follow `MAJOR.MINOR.PATCH` plus an optional pre-release suffix:
 
@@ -29,7 +90,7 @@ Version numbers follow `MAJOR.MINOR.PATCH` plus an optional pre-release suffix:
 
 ---
 
-## 3. Release Channels
+## 4. Release Channels
 
 `deriveReleaseChannel()` in `src/config/version.ts` automatically resolves the active channel from the SemVer string in `package.json` (with optional typed override via `HEYROQ_PUBLIC_CONFIG.releaseChannelOverride` in `src/config/publicConfig.ts`):
 
@@ -40,14 +101,14 @@ Version numbers follow `MAJOR.MINOR.PATCH` plus an optional pre-release suffix:
 
 ---
 
-## 4. Build Metadata & Git Fallback Behavior
+## 5. Build Metadata & Git Fallback Behavior
 
 During `vite dev` and `vite build`, `vite.config.ts` populates four non-sensitive compile-time constants:
 
 | Constant | Source | Fallback when Git / CI is Unavailable |
 | :--- | :--- | :--- |
 | `__HEYROQ_PACKAGE_NAME__` | `package.json` → `name` | `"heyroq"` |
-| `__HEYROQ_APP_VERSION__` | `package.json` → `version` | `rootPackage.version` |
+| `__HEYROQ_APP_VERSION__` | `package.json` → `version` | `"0.0.0-unknown"` if `package.json` cannot be read |
 | `__HEYROQ_BUILD_DATE__` | `SOURCE_DATE_EPOCH` (if set) or current UTC ISO timestamp | `null` (renders `"Local workspace"`) |
 | `__HEYROQ_GIT_COMMIT_SHA__` | `GITHUB_SHA` / `COMMIT_SHA` / `REVISION_ID` or `git rev-parse --short=7 HEAD` | `null` (renders `"Not available"`) |
 
@@ -60,7 +121,7 @@ Production builds (`npm run build`) are guaranteed to succeed even when `.git` i
 
 ---
 
-## 5. Security & Zero-Secret Guarantee
+## 6. Security & Zero-Secret Guarantee
 
 - `vite.config.ts` **never** serializes `process.env` into client bundles.
 - Only `package.json` version/name, UTC timestamp, and a regex-validated 7-character hexadecimal commit hash (`/^[0-9a-f]{7,40}$/i`) are injected.
@@ -68,7 +129,7 @@ Production builds (`npm run build`) are guaranteed to succeed even when `.git` i
 
 ---
 
-## 6. Integrated Legal Routes & Support Mailbox Confirmation
+## 7. Integrated Legal Routes & Support Mailbox Confirmation
 
 `src/config/brandConfig.ts` uses Heyroq's verified internal SPA routes by default:
 
