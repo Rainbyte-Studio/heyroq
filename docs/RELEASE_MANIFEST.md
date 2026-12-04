@@ -9,8 +9,8 @@ release is complete only when the manifest reports no drift.
 
 | Component | Live source | Repository source | Drift when |
 | --- | --- | --- | --- |
-| Firestore rules | Rules API release `cloud.firestore/<named database>` | `firestore.rules` | SHA-256 differs |
-| Storage rules | Rules API release `firebase.storage/rainbyte-studio.firebasestorage.app` | `storage.rules` | SHA-256 differs |
+| Firestore rules | Rules API release `cloud.firestore/<named database>` | `firestore.rules` | text differs beyond whitespace (exact SHA-256 also recorded) |
+| Storage rules | Rules API release `firebase.storage/rainbyte-studio.firebasestorage.app` | `storage.rules` | text differs beyond whitespace (exact SHA-256 also recorded) |
 | Indexes | Firestore Admin API, named database | `firestore.indexes.json` | an index is missing, extra or not `READY` |
 | Functions | Cloud Functions v2 API (Gen 1 and Gen 2) | exports of `functions/lib/index.js` | an export is not deployed, an unknown function is deployed, or a Gen 2 function is not `ACTIVE` |
 | Frontend | `https://heyroq.com/` entry bundle and `Last-Modified` | none (AI Studio publishes without a git commit) | reported only |
@@ -50,3 +50,13 @@ node scripts/release-manifest.mjs --check --out=docs/releases/$(date -u +%F).jso
 
 A frontend change that depends on rules or functions should not be published in AI Studio
 until step 3 passes for the backend parts.
+
+## First run (2026-12-04, main `eb441c1` + this tool)
+
+| Component | Result |
+| --- | --- |
+| Firestore rules | OK, exact match (`1c920ee4…`), released 2026-12-03 20:30 UTC |
+| Storage rules | OK, whitespace differences only (the Console copy is re-indented), released 2026-11-21 |
+| Indexes | OK, 19 live = 19 repo, all READY |
+| Functions | OK, 31 live = 30 repo exports + the known `onAuthUserDeleted` |
+| Frontend | `index-D7nD1hsk.js`, Last-Modified 2026-12-03 20:44 GMT |

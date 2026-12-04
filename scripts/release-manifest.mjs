@@ -92,10 +92,15 @@ export function entryBundle(html) {
 /** Pulls the rules text out of a Firebase Rules API ruleset. */
 export const rulesetText = ruleset => (ruleset.source?.files || []).map(file => file.content).join('\n');
 
+/** Whitespace-insensitive form: the Console editor can re-indent rules without changing them. */
+export const normalizeRules = text => text.replace(/\r\n?/g, '\n').split('\n').map(line => line.trim()).filter(Boolean).join('\n');
+
 export function compareRules(localText, liveRuleset, release) {
   const live = rulesetText(liveRuleset);
+  const exactMatch = sha256(localText) === sha256(live);
   return { release: release.name, ruleset: release.rulesetName.split('/').pop(), releasedAt: release.updateTime,
-    localSha256: sha256(localText), liveSha256: sha256(live), inSync: sha256(localText) === sha256(live) };
+    localSha256: sha256(localText), liveSha256: sha256(live), exactMatch,
+    inSync: exactMatch || normalizeRules(localText) === normalizeRules(live) };
 }
 
 function accessToken() {
@@ -160,11 +165,12 @@ export async function buildManifest({ token = accessToken(), read = file => read
 
 export function summary(manifest) {
   const mark = ok => (ok ? 'OK   ' : 'DRIFT');
+  const ws = rules => (rules.inSync && !rules.exactMatch ? '  (whitespace differs only)' : '');
   const fr = manifest.firestoreRules, sr = manifest.storageRules, ix = manifest.firestoreIndexes, fn = manifest.functions;
   return [
     `Release manifest ${manifest.capturedAt}  repo ${manifest.repo.commit?.slice(0, 7) || '?'}${manifest.repo.dirty ? ' (dirty)' : ''}`,
-    `${mark(fr.inSync)} Firestore rules  live ${fr.liveSha256.slice(0, 12)} repo ${fr.localSha256.slice(0, 12)}  released ${fr.releasedAt}`,
-    `${mark(sr.inSync)} Storage rules    live ${sr.liveSha256.slice(0, 12)} repo ${sr.localSha256.slice(0, 12)}  released ${sr.releasedAt}`,
+    `${mark(fr.inSync)} Firestore rules  live ${fr.liveSha256.slice(0, 12)} repo ${fr.localSha256.slice(0, 12)}  released ${fr.releasedAt}${ws(fr)}`,
+    `${mark(sr.inSync)} Storage rules    live ${sr.liveSha256.slice(0, 12)} repo ${sr.localSha256.slice(0, 12)}  released ${sr.releasedAt}${ws(sr)}`,
     `${mark(ix.inSync)} Indexes          live ${ix.live} repo ${ix.local}  missing ${ix.missingLive.length} extra ${ix.extraLive.length} not-ready ${ix.notReady.length}`,
     `${mark(fn.inSync)} Functions        live ${fn.live} repo ${fn.repo}  missing ${fn.missingLive.join(',') || '-'}  extra ${fn.extraLive.join(',') || '-'}`,
     `      Frontend         ${manifest.frontend.entryBundle || '?'}  last-modified ${manifest.frontend.lastModified || '?'}`,

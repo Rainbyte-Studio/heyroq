@@ -57,6 +57,9 @@ test('rules comparison detects the "frontend shipped, rules did not" gap', () =>
   const stale = manifest.compareRules(rules, { source: { files: [{ content: rules.replace('hasSignupAccess', 'x') }] } }, release);
   assert.equal(stale.inSync, false);
   assert.equal(stale.ruleset, 'r1');
+  const reindented = manifest.compareRules(rules, { source: { files: [{ content: rules.replace(/^ +/gm, '').replace(/\n/g, '\r\n') + '\n' }] } }, release);
+  assert.equal(reindented.inSync, true);
+  assert.equal(reindented.exactMatch, false);
 });
 
 test('finds the hashed entry bundle in the served page', () => {
