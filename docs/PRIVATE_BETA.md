@@ -20,7 +20,7 @@ Related surface: the Heyroq page on rainbyte.studio links "Join the waitlist" to
 Open items:
 - Approved users are not emailed automatically.
 - A never-approved user cannot delete their sign-in account in-app (they can leave the waitlist; deletion by request).
-- Functions: 10 moderate advisories remain (the uuid fix needs a breaking firebase-admin 14 upgrade).
+- Functions: firebase-admin 14 / firebase-functions 7 upgrade proposed in `chore/functions-firebase-admin-14` (0 advisories after the upgrade plus a `cloudevents` → `uuid@^11.1.1` override); not deployed until the next Functions release.
 
 ## How it works
 
