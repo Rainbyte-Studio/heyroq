@@ -151,6 +151,17 @@ try {
     }
   }
 
+  // Waits for the signed-in navbar; on failure reports any open dialog and the console.
+  async function waitForSignedIn(label) {
+    const menu = page.getByRole('button', { name: 'User menu' });
+    try {
+      await menu.waitFor({ timeout: 45000 });
+    } catch (error) {
+      const dialogs = await page.getByRole('dialog').allInnerTexts().catch(() => []);
+      throw new Error(`Not signed in after ${label}.\nOpen dialogs: ${dialogs.map(text => text.replace(/\s+/g, ' ').slice(0, 400)).join(' | ') || '(none)'}\nConsole:\n${consoleTail.join('\n') || '(none)'}`, { cause: error });
+    }
+  }
+
   await page.goto(origin + '/tests/browser/index.html');
   await page.waitForFunction(() => Boolean(window.heyroqTest));
   const read = url => page.evaluate(async source => {
@@ -549,7 +560,7 @@ try {
   await signupUsername.fill('First_Handle');
   await join.getByRole('button', { name: 'Create Free Account' }).click();
   const userMenu = page.getByRole('button', { name: 'User menu' });
-  await userMenu.waitFor();
+  await waitForSignedIn('UI sign-up (first_handle)');
   const claim = await db.doc('usernames/first_handle').get();
   assert.equal((await db.doc('users/' + claim.get('uid')).get()).get('username'), 'first_handle');
 
@@ -597,7 +608,7 @@ try {
   await betaDialog.getByRole('button', { name: 'Check again' }).click();
   const approvedSetup = page.getByRole('dialog', { name: 'Finish setting up your profile' });
   await completeProfileSetup(approvedSetup, 'Beta Waiter', 'beta_waiter');
-  await userMenu.waitFor();
+  await waitForSignedIn('approved waitlist setup');
   assert.equal((await db.doc('usernames/beta_waiter').get()).get('uid'), waitingUid);
   await page.evaluate(() => window.heyroqTest.signOut());
   await db.doc('platformSettings/signup').set({ mode: 'open' });
@@ -606,7 +617,7 @@ try {
   await page.evaluate(email => window.heyroqTest.signUp(email, 'username-test-password'), engagementEmail);
   const setup = page.getByRole('dialog', { name: 'Finish setting up your profile' });
   await completeProfileSetup(setup, 'Resumed Explorer', 'resumed_explorer');
-  await userMenu.waitFor();
+  await waitForSignedIn('resumed profile setup');
   assert.ok((await db.doc('usernames/resumed_explorer').get()).exists);
   const engagementUid = (await db.doc('usernames/resumed_explorer').get()).get('uid');
   const engagementProfile = db.collection('users').doc(engagementUid);
