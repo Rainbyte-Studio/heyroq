@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   User,
   onIdTokenChanged,
@@ -10,7 +10,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
 } from 'firebase/auth';
-import { doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, updateDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { UserProfile } from '../types';
 import { resolveCustomAvatarUrl } from '../utils/avatarUtils';
@@ -74,16 +74,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     getLinkedProviderStatus(null)
   );
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  // Uid of the loaded profile, readable from the long-lived profile listener.
+  const loadedProfileUid = useRef<string | null>(null);
+  loadedProfileUid.current = profile?.uid ?? null;
   const [isAdminClaim, setIsAdminClaim] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [missingProfileUid, setMissingProfileUid] = useState<string | null>(null);
   const [betaAccess, setBetaAccess] = useState<BetaAccessStatus | null>(null);
 
   // Load Firestore user profile while keeping email strictly in memory (never written to public users/{uid})
-  const fetchProfile = useCallback(async (uid: string, fallbackEmail?: string, fallbackDisplayName?: string | null) => {
+  // Set fromServer right after this client wrote the profile: a transaction is not
+  // latency-compensated, so the cache (and the profile listener's view) can still
+  // report the document as missing for a moment after the commit.
+  const fetchProfile = useCallback(async (
+    uid: string,
+    fallbackEmail?: string,
+    fallbackDisplayName?: string | null,
+    fromServer = false,
+  ) => {
     try {
       const userDocRef = doc(db, 'users', uid);
-      const snapshot = await getDoc(userDocRef);
+      const snapshot = await (fromServer ? getDocFromServer(userDocRef) : getDoc(userDocRef));
       const now = new Date().toISOString();
 
       if (snapshot.exists()) {
@@ -120,6 +131,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : data.role || 'user',
         };
         if (auth.currentUser?.uid === uid) {
+          loadedProfileUid.current = uid;
           setProfile(loadedProfile);
           setMissingProfileUid(null);
         }
@@ -189,6 +201,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           unsubscribeSnapshot = onSnapshot(
             doc(db, 'users', currentUser.uid),
             (snap) => {
+              if (snap.exists() && loadedProfileUid.current !== currentUser.uid) {
+                // The profile was created after this listener attached (sign-up or
+                // profile setup): load it in full instead of dropping the update.
+                void fetchProfile(currentUser.uid, currentUser.email || undefined, currentUser.displayName);
+                return;
+              }
               if (snap.exists()) {
                 const data = snap.data();
                 const normalizedAvatar =
@@ -268,8 +286,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return updatedStatus;
   }, []);
 
-  const finishSignIn = async (current: User): Promise<boolean> => {
-    const exists = await fetchProfile(current.uid, current.email || undefined, current.displayName);
+  const finishSignIn = async (current: User, fromServer = false): Promise<boolean> => {
+    const exists = await fetchProfile(current.uid, current.email || undefined, current.displayName, fromServer);
     if (exists === null) throw new Error('Could not load your profile. Please try signing in again.');
     return exists;
   };
@@ -302,7 +320,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       role: 'user',
     }, true);
     invalidateUserProfileCache(current.uid);
-    if (auth.currentUser?.uid !== current.uid || !(await finishSignIn(current))) {
+    if (auth.currentUser?.uid !== current.uid || !(await finishSignIn(current, true))) {
       throw new Error('Your profile could not be loaded. Sign in again to continue.');
     }
   };

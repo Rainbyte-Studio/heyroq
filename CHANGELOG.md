@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.2.1-beta.1] - 2026-12-05
+
+### Fixed
+- **Profile setup could fail right after it succeeded** with "Your profile could not be loaded. Sign in again to continue." The profile transaction had committed, but the follow-up read came from the local cache, which did not have the new profile yet (transactions are not latency-compensated). `completeProfile` now re-reads the profile from the server, and the profile listener loads a profile that appears after it attached instead of ignoring it. Found through the browser-test diagnostics added in 0.2.0-beta.3.
+
 ## [0.2.0-beta.4] - 2026-12-05
 
 ### Changed
