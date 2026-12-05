@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.2.0-beta.4] - 2026-12-05
+
+### Changed
+- **Site icons use the orange app icon** (cream mark on Solaris Orange #E87924): `favicon.svg`, `favicon.ico` (16–256), PNG favicons (`public/icons/`), `apple-touch-icon.png` (180×180, square) and a new `site.webmanifest` with 192/512 and maskable icons, all linked from `index.html`. In-app logos are unchanged.
+
 ## [0.2.0-beta.3] - 2026-12-04
 
 ### Fixed
